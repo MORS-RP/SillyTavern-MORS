@@ -275,17 +275,35 @@ export function resolve(r, src, hit) {
         t = { type: 'number' };
     if (['append', 'delete'].includes(o.op))
         t = {};
-    function expand(v, type, how) {
+    // State §6.3 expands the entire operation before typed conversion. A collision
+    // must be detected even when an earlier value would fail conversion.
+    function expand(v) {
+        if (typeof v === 'string')
+            return substitute(v, hit);
         if (Array.isArray(v))
-            return v.map((x) => expand(x, type.items ?? {}));
-        if (object(v))
-            return Object.fromEntries(Object.entries(v).map(([k, x]) => {
-                const key = substitute(k, hit);
-                return [key, expand(x, child(type, canonical(type, key)))];
-            }));
+            return v.map(expand);
+        if (!object(v))
+            return v;
+        const out = {};
+        for (const [k, x] of Object.entries(v)) {
+            const key = substitute(k, hit);
+            if (Object.hasOwn(out, key))
+                fail('key_collision');
+            put(out, key, expand(x));
+        }
+        return out;
+    }
+    function convert(v, type, how) {
+        if (Array.isArray(v))
+            return v.map((x) => convert(x, type.items ?? {}));
+        if (object(v)) {
+            for (const key of Object.keys(v))
+                v[key] = convert(v[key], child(type, canonical(type, key)));
+            return v;
+        }
         if (typeof v !== 'string')
             return v;
-        const s = substitute(v, hit);
+        const s = v;
         switch (how ?? type.type) {
             case 'number':
                 return numeric(s);
@@ -307,9 +325,13 @@ export function resolve(r, src, hit) {
         }
     }
     if ('value' in o)
-        o.value = expand(o.value, t, ['merge', 'patch'].includes(o.op) ? 'json' : as);
+        o.value = expand(o.value);
     if ('with' in o)
-        o.with = expand(o.with, t, as);
+        o.with = expand(o.with);
+    if ('value' in o)
+        o.value = convert(o.value, t, ['merge', 'patch'].includes(o.op) ? 'json' : as);
+    if ('with' in o)
+        o.with = convert(o.with, t, as);
     return o;
 }
 // Only publish the new whole variable once all path, lock and constraint checks succeed.

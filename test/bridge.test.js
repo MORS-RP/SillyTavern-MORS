@@ -207,6 +207,22 @@ test('only an opted-in lower reply cap can reclaim the known Chat Completion res
     }
 });
 
+test('Text Completion joins the assistant prefill and continuation once, separated by a blank line', async () => {
+    const custom = 'mors-' + 'd'.repeat(32);
+    const json = JSON.parse(p);
+    json.blocks.push({ id: 'prefix', role: 'assistant', content: 'At sea' });
+    source.set(custom, JSON.stringify(json));
+    ctx.chat.push({ name: ctx.name2, mes: 'The tide' });
+    ctx.mainApi = 'textgenerationwebui';
+    ctx.powerUserSettings = {};
+    const plan = await prepare(ctx, { ...selection(), preset: custom }, 'continue');
+    try {
+        assert(plan.text.endsWith('Лира: At sea\n\nThe tide'));
+        assert.equal(plan.text.split('At sea').length, 2);
+        assert.equal(plan.turn.prefillMessages.length, 2);
+    } finally { plan.preset.free(); }
+});
+
 test('invalid tokenizer counts fall back to the estimate and Text Completion does not call the chat tokenizer', async t => {
     const calls = mockTokenizer(t, () => 0);
     ctx.maxContext = 8192;
@@ -772,7 +788,13 @@ test('Lore 0.2 conditions, effects, namespace snapshots and captures follow the 
     const later = await recordedReply('Stay.');
     assert.deepEqual(later.activated, []);
     const trace = await unpackTrace(later.traces[0].trace);
-    assert.equal(trace.extensions['mors-rp.lore02'].stops[0].reason, 'state_condition');
+    assert.equal(trace.producer.version, '0.2.2');
+    assert(trace.producer.records.includes('lore'));
+    assert.equal(trace.extensions, undefined);
+    assert.equal(trace.turns[0].entries[0].stopped_at, 'eligibility');
+    assert.equal(trace.turns[0].entries[0].reason, 'state_condition');
+    assert.equal(trace.turns[0].budget.limit, null);
+    assert.deepEqual(trace.run.settings.budget, {});
     ctx.chat.splice(1);
     assert.equal((await readState()).namespaces.harbor.visited, false);
 });

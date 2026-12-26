@@ -243,6 +243,8 @@ Deleting a library file affects all chats that use it. Clearing extension data r
 
 ### Trace and privacy
 
+Open the **Lore** tab to see which entries reached their activation limit or failed a State condition alongside the entries delivered on the same turn. The viewer can still read reports saved by earlier versions.
+
 **Chat exports include recorded traces.** Recording is on by default in **Extensions → MORS → Trace · Message reports**. Text and book keys are hidden by default. Identifiers, lengths, numeric values and fingerprints can still appear. Enable text or book keys independently for future messages in all chats. Text may include private history, cards, variables and reasoning supplied to the extension. Review the chat before sharing it. Disabling Trace preserves earlier records and State continues to work.
 
 <details>
@@ -254,12 +256,12 @@ The extension stores reports in `extra.mors_st.traces` and the matching swipe. L
 
 ## Development
 
-Version 0.12.1 bundles [mors-js](https://github.com/MORS-RP/mors-js) 0.2.1 and Logic 0.3.0. It supports MORS Preset 0.1, Lore 0.1 and 0.2, State 0.1 (S2) and Trace 0.3. See the [MORS documentation](https://docs.mors-rp.org) or [check a file](https://docs.mors-rp.org/check/).
+Version 0.12.2 bundles [mors-js](https://github.com/MORS-RP/mors-js) 0.2.2 and Logic 0.3.0. It supports [MORS Round 6](https://github.com/MORS-RP/mors/tree/da3ce215db1fb7f4da3f2767f652e4effc2582f8) with Preset 0.1 revision 17, Lore 0.1 revision 10 and 0.2, State 0.1 (S2) and Trace 0.3. See the [MORS documentation](https://docs.mors-rp.org) or [check a file](https://docs.mors-rp.org/check/).
 
 <details>
 <summary>Run the tests, rebuild the engine or package the extension</summary>
 
-The release includes the runtime and examples. The source project also includes tests and packaging scripts. Use Node.js 24 to run the tests. The bundled engine is ready to use. To rebuild it, use a built checkout of [mors-js at the pinned revision](https://github.com/MORS-RP/mors-js/tree/86a5e1634b7b259a3f2f4772e80a235a3ac7410c) for the vendor step.
+The release includes the runtime and examples. The source project also includes tests and packaging scripts. Use Node.js 24 to run the tests. The bundled engine is ready to use. To rebuild it, use a built checkout of [mors-js at the pinned revision](https://github.com/MORS-RP/mors-js/tree/f879600adb7c4ddc40e79051014c2bf4000f2c90) for the vendor step.
 
 ```sh
 npm run vendor -- ../mors-js

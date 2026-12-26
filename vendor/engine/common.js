@@ -54,6 +54,17 @@ export function diag(code, id, path, data, pos) {
 export const names = (s, n, original) => !n
     ? s
     : s.replace(/\{\{(?:[cC][hH][aA][rR]|[uU][sS][eE][rR]|original)\}\}|<BOT>|<CHAR>|<USER>/g, (m) => m === '{{original}}' ? (original ?? m) : m.toLowerCase().includes('user') ? n.user : n.char);
+export const bindingKinds = ['chat', 'persona', 'character', 'global'];
+// Explicit ranks still occupy a position in the usual binding order (Lore §6.5).
+export function defaultRanks(books) {
+    const ranks = [];
+    let position = 0;
+    for (const kind of bindingKinds)
+        for (const [i, book] of books.entries())
+            if (book.kind === kind)
+                ranks[i] = position++;
+    return ranks;
+}
 export const cmp = (a, b) => {
     const x = [...a], y = [...b];
     for (let i = 0; i < Math.min(x.length, y.length); i++) {

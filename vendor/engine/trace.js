@@ -1,4 +1,5 @@
 import { object, own, count } from './common.js';
+import { engineVersion } from './validators.js';
 import { join, refOf } from './lore.js';
 function clean(s) {
     return s.replace(/[\uD800-\uDFFF]/gu, '\ufffd');
@@ -272,11 +273,7 @@ export async function produce(c, stage, id) {
     const records = ['assembly', 'assembly.reads', 'assembly.units', 'assembly.transforms'];
     if (stage)
         records.push('commit', 'commit.reads', 'commit.transforms');
-    // Trace 0.3 has no enum for these Lore 0.2 eligibility reasons (L2-Q2).
-    const extraStops = lore.activation?.decisions
-        .filter((d) => ['max_activations', 'state_condition'].includes(d.reason))
-        .map((d) => ({ ref: refOf(d.entry), reason: d.reason }));
-    if (lore.activation && !extraStops.length)
+    if (lore.activation)
         records.push('lore');
     const events = options.events?.map((e, seq) => {
         const event = { ...e, seq, diagnostics: e.diagnostics?.map(diagnostic) };
@@ -300,7 +297,7 @@ export async function produce(c, stage, id) {
             'via.manual',
         ],
         name: '@mors-rp/engine',
-        version: '0.2.0',
+        version: engineVersion,
         records,
         policy: 'portable',
         implements: {
@@ -412,7 +409,6 @@ export async function produce(c, stage, id) {
         run,
         events,
         turns: [t],
-        ...(extraStops?.length && { extensions: { 'mors-rp.lore02': { stops: extraStops } } }),
     }, (_, v) => (typeof v === 'string' ? clean(v) : v)));
     await redact(trace.run, trace.turns[0], options, p.choices, trace.events);
     return trace;
@@ -431,7 +427,7 @@ export async function refusalTrace(input, diagnostics, mode = 'recorded', seed =
     return {
         format: 'mors.trace',
         version: '0.3',
-        producer: { name: '@mors-rp/engine', version: '0.2.0', records: [] },
+        producer: { name: '@mors-rp/engine', version: engineVersion, records: [] },
         run: {
             mode,
             seed: BigInt(seed).toString(),

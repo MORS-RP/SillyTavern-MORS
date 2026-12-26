@@ -303,7 +303,8 @@ function renderReport(box, data, item, doc, error, index, swipe, part) {
     const why = reasons();
     const reason = key => Object.hasOwn(why, key) ? why[key] : key;
     const actions = list(data.traceActions);
-    const stops = list(doc?.extensions?.['mors-rp.lore02']?.stops);
+    // Engine 0.2.0–0.2.1 saved these stops separately when the schema lacked their reasons.
+    const stops = t?.entries ? [] : list(doc?.extensions?.['mors-rp.lore02']?.stops);
     const entries = list(t?.entries ?? item?.lore?.entries);
     const ref = bookReferences(list(run?.books ?? item?.lore?.books));
     const diagnostics = [run, t, a, stage, item?.lore].flatMap(s => list(s?.diagnostics));

@@ -1,5 +1,5 @@
 import { compile } from '../logic/index.js';
-import { diag, cmp, map, own, object, pointer, } from './common.js';
+import { diag, cmp, defaultRanks, map, own, object, pointer, } from './common.js';
 import { fits, allowed, apply, conform, permits, same, target } from './operations.js';
 import { portablePattern } from './patterns.js';
 const constraints = {
@@ -370,10 +370,8 @@ export function bind(input, ds, loaded, changed) {
             loaded?.declarations ??
                 declarations(preset, 'preset', preset.id, changed && !changed.has('preset') ? [] : ds),
         ];
-    const ranked = books.map((b, i) => ({
-        ...b,
-        rank: b.rank ?? ['chat', 'persona', 'character', 'global'].indexOf(b.kind) * books.length + i,
-    }));
+    const ranks = defaultRanks(books);
+    const ranked = books.map((b, i) => ({ ...b, rank: b.rank ?? ranks[i] }));
     for (const b of ranked.sort((a, b) => a.rank - b.rank || cmp(a.binding, b.binding))) {
         const j = typeof b.json === 'string' ? JSON.parse(b.json) : b.json;
         if (j.version === '0.1')

@@ -1,6 +1,6 @@
 {
     "name": "sillytavern-mors",
-    "version": "0.12.1",
+    "version": "0.12.2",
     "private": true,
     "repository": "github:MORS-RP/SillyTavern-MORS",
     "type": "module",
