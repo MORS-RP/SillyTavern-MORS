@@ -1,0 +1,27 @@
+{
+  "format": "mors.preset",
+  "version": "0.1",
+  "id": "org.mors-rp.st.journal",
+  "name": "Судовой журнал",
+  "license": "CC0-1.0",
+  "requires": { "state": "S2" },
+  "variables": [
+    { "scope": "chat", "name": "visits", "type": "number", "default": 0, "description": "Сколько раз герои заглянули в порт." },
+    { "scope": "chat", "name": "port", "type": "text", "default": "Гавань", "description": "Текущий порт." },
+    { "scope": "chat", "name": "cargo", "type": "list", "default": [], "description": "Список грузов на борту." },
+    { "scope": "global", "name": "ship", "type": "text", "default": "Ласточка", "description": "Название корабля для всех чатов с этим пресетом." },
+    { "scope": "turn", "name": "route", "type": "text", "default": "По морю" }
+  ],
+  "blocks": [
+    { "id": "log", "content": "{{#set chat.visits = chat.visits + 1}}Ты играешь за {{ char }}. Корабль «{{ global.ship }}». Заход в порт №{{ chat.visits }}. Порт — {{ chat.port }}. Груз — {{ chat.cargo }}. Путь — {{ turn.route }}. Имя боцмана — {{ pick(['Лев', 'Ирина', 'Мира'], 'bosun') }}." },
+    { "id": "before", "source": { "from": "lore", "anchor": "before_character" } },
+    { "id": "character", "source": { "from": "card.description" } },
+    { "id": "after", "source": { "from": "lore", "anchor": "after_character" } },
+    { "id": "history", "source": { "from": "history" } },
+    { "id": "instructions", "content": "Опиши короткую сцену в порту. Когда корабль прибывает в новый порт, добавь в конце ответа [ПОРТ: название]. Для каждого нового груза добавь [ГРУЗ: название]." }
+  ],
+  "captures": [
+    { "id": "arrival", "pattern": "\\[ПОРТ: ([^\\]\\n]+)\\]", "ops": [{ "op": "set", "var": "chat.port", "value": "$1" }] },
+    { "id": "loading", "pattern": "\\[ГРУЗ: ([^\\]\\n]+)\\]", "ops": [{ "op": "push", "var": "chat.cargo", "value": "$1" }] }
+  ]
+}

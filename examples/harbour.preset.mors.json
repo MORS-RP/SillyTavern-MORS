@@ -1,0 +1,33 @@
+{
+  "format": "mors.preset",
+  "version": "0.1",
+  "id": "org.mors-rp.st.harbour",
+  "name": "Night Harbor",
+  "license": "CC0-1.0",
+  "options": [
+    { "id": "style", "type": "choice", "label": "Style", "choices": [
+      { "value": "brief", "label": "Brief", "text": "Reply in one paragraph." },
+      { "value": "detail", "label": "Detailed", "text": "Describe the sights and sounds of the harbor." }
+    ] },
+    { "id": "language", "type": "text", "label": "Language", "default": "English" }
+  ],
+  "variables": [
+    { "name": "weather", "scope": "chat", "type": "text", "default": "foggy" }
+  ],
+  "blocks": [
+    { "id": "main", "content": "Play {{ char }}. Leave decisions for {{ user }} to the player. Reply in {{ opt.language }}. {{ choice_text('style') }}" },
+    { "id": "before", "source": { "from": "lore", "anchor": "before_character" } },
+    { "id": "character", "source": { "from": "card.description" } },
+    { "id": "personality", "source": { "from": "card.personality" } },
+    { "id": "after", "source": { "from": "lore", "anchor": "after_character" } },
+    { "id": "scenario", "source": { "from": "card.scenario" } },
+    { "id": "persona", "source": { "from": "persona.description" } },
+    { "id": "examples", "source": { "from": "examples" } },
+    { "id": "note", "source": { "from": "author_note" } },
+    { "id": "history", "source": { "from": "history" } },
+    { "id": "weather", "toggle": { "default": true, "label": "Track the weather" }, "content": "The weather in the harbor is {{ chat.weather }}. If it changes, end your reply with [WEATHER: description]." }
+  ],
+  "captures": [
+    { "id": "forecast", "pattern": "\\[WEATHER: ([^\\]\\n]{1,60})\\]", "ops": [{ "op": "set", "var": "chat.weather", "value": "$1" }], "strip": true }
+  ]
+}

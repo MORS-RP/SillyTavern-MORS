@@ -1,0 +1,33 @@
+{
+  "format": "mors.preset",
+  "version": "0.1",
+  "id": "org.mors-rp.st.harbour",
+  "name": "Ночная гавань",
+  "license": "CC0-1.0",
+  "options": [
+    { "id": "style", "type": "choice", "label": "Стиль", "choices": [
+      { "value": "brief", "label": "Кратко", "text": "Отвечай одним абзацем." },
+      { "value": "detail", "label": "Подробно", "text": "Опиши обстановку и звуки гавани." }
+    ] },
+    { "id": "language", "type": "text", "label": "Язык", "default": "русский" }
+  ],
+  "variables": [
+    { "name": "weather", "scope": "chat", "type": "text", "default": "туман" }
+  ],
+  "blocks": [
+    { "id": "main", "content": "Ты играешь за {{ char }}. Решения за {{ user }} принимает собеседник. Язык ответа — {{ opt.language }}. {{ choice_text('style') }}" },
+    { "id": "before", "source": { "from": "lore", "anchor": "before_character" } },
+    { "id": "character", "source": { "from": "card.description" } },
+    { "id": "personality", "source": { "from": "card.personality" } },
+    { "id": "after", "source": { "from": "lore", "anchor": "after_character" } },
+    { "id": "scenario", "source": { "from": "card.scenario" } },
+    { "id": "persona", "source": { "from": "persona.description" } },
+    { "id": "examples", "source": { "from": "examples" } },
+    { "id": "note", "source": { "from": "author_note" } },
+    { "id": "history", "source": { "from": "history" } },
+    { "id": "weather", "toggle": { "default": true, "label": "Следить за погодой" }, "content": "Сейчас в гавани {{ chat.weather }}. Если погода изменится, добавь в конце ответа [ПОГОДА: описание]." }
+  ],
+  "captures": [
+    { "id": "forecast", "pattern": "\\[ПОГОДА: ([^\\]\\n]{1,60})\\]", "ops": [{ "op": "set", "var": "chat.weather", "value": "$1" }], "strip": true }
+  ]
+}

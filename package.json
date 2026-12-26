@@ -1,0 +1,14 @@
+{
+    "name": "sillytavern-mors",
+    "version": "0.11.0",
+    "private": true,
+    "repository": "github:MORS-RP/SillyTavern-MORS",
+    "type": "module",
+    "license": "Apache-2.0",
+    "scripts": {
+        "vendor": "node scripts/vendor.mjs",
+        "test": "node --test --test-isolation=none test/*.test.js",
+        "test:browser": "node test/host.mjs",
+        "pack:extension": "node scripts/package.mjs"
+    }
+}

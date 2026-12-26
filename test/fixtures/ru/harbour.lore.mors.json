@@ -1,0 +1,25 @@
+{
+  "format": "mors.lore",
+  "version": "0.1",
+  "book": { "name": "Гавань и маяк", "language": "ru", "license": "CC0-1.0" },
+  "entries": [
+    {
+      "id": "lighthouse",
+      "content": "Маяк на острове подаёт два коротких сигнала перед приходом парома.",
+      "activation": { "mode": "triggered", "triggers": [{ "type": "keyword", "keys": ["маяк", "маяка", "маяке", "маяку"] }] },
+      "placement": { "slot": "after_character" }
+    },
+    {
+      "id": "ferry",
+      "content": "Последний паром отходит в полночь с пятого причала.",
+      "activation": { "mode": "triggered", "triggers": [{ "type": "regex", "pattern": "паром[а-я]*", "flags": "i" }] },
+      "placement": { "slot": "at_depth", "depth": 1, "role": "system" }
+    },
+    {
+      "id": "storm",
+      "title": "Штормовое предупреждение",
+      "content": "Из-за шторма капитан порта закрыл рейд до рассвета.",
+      "activation": { "mode": "manual" }
+    }
+  ]
+}

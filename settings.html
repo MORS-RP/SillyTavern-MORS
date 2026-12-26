@@ -1,0 +1,51 @@
+<div id="mors_st" class="inline-drawer">
+    <div class="inline-drawer-toggle inline-drawer-header">
+        <b>MORS</b>
+        <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+    </div>
+    <div class="inline-drawer-content">
+        <div class="mors-body">
+            <div class="mors-row">
+                <label class="checkbox_label"><input type="checkbox" id="mors_enabled"><b>Enable in this chat</b></label>
+                <button type="button" class="menu_button menu_button_icon" id="mors_import"><i class="fa-solid fa-file-import"></i><span>Import MORS</span></button>
+                <input type="file" id="mors_file" accept=".json,.mors,.preset,.lore,application/json" multiple hidden>
+            </div>
+            <small id="mors_mode"></small>
+            <label for="mors_preset">MORS preset</label>
+            <div class="mors-row">
+                <select id="mors_preset" class="text_pole"></select>
+                <span id="mors_actions" class="mors-row"></span>
+            </div>
+            <details id="mors_options">
+                <summary>Preset options</summary>
+                <div id="mors_fields"></div>
+                <label class="checkbox_label"><input type="checkbox" id="mors_sampling"><span>Apply sampling and reply limit</span></label>
+                <div class="mors-row">
+                    <button class="menu_button" type="button" id="mors_reset">Reset options</button>
+                    <button class="menu_button" type="button" id="mors_reprocess">Reprocess last reply</button>
+                </div>
+            </details>
+            <details id="mors_state" hidden>
+                <summary>State · Preset memory</summary>
+                <div id="mors_variables" class="mors-state-fields"></div>
+                <small id="mors_state_status" role="status" aria-live="polite"></small>
+            </details>
+            <details id="mors_trace_settings">
+                <summary>Trace · Message reports</summary>
+                <label class="checkbox_label"><input type="checkbox" id="mors_trace_enabled"><span>Record MORS traces in all chats</span></label>
+                <label class="checkbox_label"><input type="checkbox" id="mors_trace_text"><span>Include prompt, replies and variable text</span></label>
+                <label class="checkbox_label"><input type="checkbox" id="mors_trace_keys"><span>Include book names and matched keys</span></label>
+                <small>Applies to new MORS messages. Traces are saved and exported with the chat. Text can include private history, character cards and reasoning.</small>
+            </details>
+            <b>MORS lorebooks</b>
+            <div id="mors_books"></div>
+            <div id="mors_manual"></div>
+            <div class="mors-row">
+                <input class="text_pole" id="mors_probe" type="text" placeholder="Test message (optional)" aria-label="Test message (optional)">
+                <button class="menu_button menu_button_icon" type="button" id="mors_preview"><i class="fa-solid fa-eye"></i><span>Preview</span></button>
+            </div>
+            <small id="mors_status" role="status" aria-live="polite"></small>
+            <div id="mors_output" hidden></div>
+        </div>
+    </div>
+</div>

@@ -1,0 +1,148 @@
+import { manual } from './vendor/engine/index.js';
+import { active, replay } from './vendor/engine/state.js';
+import { fits } from './vendor/engine/preset.js';
+import { KEY, context, openPreset, selection } from './library.js';
+import { recordAction } from './trace.js';
+
+function manualBatches(value) {
+    if (!Array.isArray(value)) return undefined;
+    return value.filter(batch => Array.isArray(batch?.ops));
+}
+
+/** SillyTavern mirrors the selected swipe's text and extra on the message itself.
+ * @param {object[]} chat
+ * @param {string} presetId Library ID, independent of the file's author-supplied ID.
+ */
+export function historyOf(chat, presetId) {
+    return chat.map((m, i) => {
+        const extra = m.extra ?? {};
+        const data = extra[KEY];
+        const samePreset = presetId && data?.preset === presetId;
+        return {
+            id: 'm' + i, name: m.name, content: m.mes ?? '', hidden: Boolean(m.is_system),
+            role: m.is_user ? 'user' : extra.type === 'narrator' ? 'narrator' : 'assistant',
+            reasoning: extra.reasoning || undefined,
+            activated: data?.activated,
+            commit: samePreset ? data.commit : data?.commits?.[presetId],
+            manual: manualBatches(data?.manual?.[presetId]),
+            raw: samePreset ? data.raw : undefined,
+        };
+    });
+}
+
+export function syncActive(message, syncText = true) {
+    const index = message.swipe_id;
+    if (index == null || !message.swipes || !message.swipe_info?.[index]) return;
+    if (syncText) message.swipes[index] = message.mes;
+    message.swipe_info[index].extra = structuredClone(message.extra);
+}
+
+// Only the empty-history journal belongs in input.state. The engine replays
+// message commits itself, including hidden messages, before trimming the prompt.
+export function stateInput(ctx, id, preset, diagnostics = []) {
+    const start = manualBatches(ctx.chatMetadata[KEY]?.start?.[id]);
+    const initial = { chat: preset.defaults.chat, picks: {} };
+    const state = start?.length
+        ? replay(preset, initial, { id: null, path: '/start', manual: start }, diagnostics)
+        : initial;
+    // A preset can only read its own explicitly declared profile preferences.
+    const stored = ctx.extensionSettings[KEY]?.globals?.[id] ?? {};
+    const global = Object.fromEntries(Object.entries(preset.defaults.global).map(([name, value]) =>
+        [name, Object.hasOwn(stored, name) ? stored[name] : value]));
+    return { stateLevel: 'S2', state, global };
+}
+
+function location(ctx, id) {
+    const tail = ctx.chat.at(-1);
+    return { id, chatId: ctx.getCurrentChatId(), group: ctx.groupId, character: ctx.characterId,
+        length: ctx.chat.length, tail, swipe: tail?.swipe_id };
+}
+
+export function isCurrent(view, ctx = context()) {
+    const current = location(ctx, selection(ctx).preset);
+    return Boolean(current.chatId) && Object.keys(current).every(key => view[key] === current[key]);
+}
+
+/** A read-only view of committed values. Never run templates or draw new picks here. */
+export async function readState() {
+    const ctx = context();
+    const id = selection(ctx).preset;
+    if (!id || !ctx.getCurrentChatId()) return;
+    const preset = await openPreset(id);
+    try {
+        // ST may finish initializing swipe_id while MESSAGE_RECEIVED listeners
+        // run. Read the actual active path only once the preset is ready.
+        const currentCtx = context();
+        if (selection(currentCtx).preset !== id || !currentCtx.getCurrentChatId()) return;
+        const view = location(currentCtx, id);
+        const diagnostics = [];
+        const { state, global } = stateInput(currentCtx, id, preset, diagnostics);
+        let current = state;
+        for (const message of active(historyOf(currentCtx.chat, id))) {
+            if (message.commit || message.manual) current = replay(preset, current, message, diagnostics);
+        }
+        return { ...view, ...current, global, presetId: preset.json.id, types: preset.types, variables: preset.json.variables ?? [],
+            captures: Boolean(preset.json.captures?.length), diagnostics };
+    } finally { preset.free(); }
+}
+
+function validateValue(type, value) {
+    if (!fits(type, value)) throw Error('Expected variable type · ' + type);
+    JSON.stringify(value, (_, item) => {
+        if (item === undefined || (typeof item === 'number' && !Number.isFinite(item))) {
+            throw Error('Enter a valid JSON value with finite numbers.');
+        }
+        return item;
+    });
+}
+
+export function checkStateTarget(view) {
+    if (!isCurrent(view)) throw Error('The chat, reply or preset changed. Reopen State.');
+    if (view.source) {
+        const message = context().chat[view.source.index];
+        if (message?.extra?.[KEY] !== view.source.data || (message.swipe_id ?? 0) !== view.source.swipe) {
+            throw Error('The source message changed. Reopen Trace.');
+        }
+    }
+    if (context().isGenerating?.()) throw Error('Wait for generation to finish.');
+}
+
+/** Only an explicit user edit may write a profile value. A reset removes its override. */
+export async function saveVariable(view, scope, name, value, reset = false) {
+    checkStateTarget(view);
+    const id = view.id;
+    const preset = await openPreset(id);
+    try {
+        checkStateTarget(view);
+        const ctx = context();
+        if (!['chat', 'global'].includes(scope) || !Object.hasOwn(preset.types[scope], name)) {
+            throw Error('Unknown variable.');
+        }
+        if (reset) value = preset.defaults[scope][name];
+        else validateValue(preset.types[scope][name], value);
+        if (scope === 'global') {
+            const globals = ctx.extensionSettings[KEY].globals ??= {};
+            const values = { ...globals[id] };
+            if (reset) delete values[name];
+            else values[name] = structuredClone(value);
+            globals[id] = values;
+            ctx.saveSettingsDebounced();
+            return;
+        }
+        const { tail, length, swipe } = view;
+        const op = { op: 'set', var: 'chat.' + name, value };
+        const { manual: batch, event } = manual(preset, { chat: view.chat, picks: view.picks }, [op], tail ? 'm' + (length - 1) : null, swipe);
+        if (tail) {
+            const extra = tail.extra ??= {};
+            const data = extra[KEY] ??= {};
+            data.manual = { ...data.manual, [id]: [...(manualBatches(data.manual?.[id]) ?? []), batch] };
+            recordAction(tail, data, event, id);
+            // Editing state must not replace the original greeting's ST macros.
+            syncActive(tail, false);
+        } else {
+            const metadata = ctx.chatMetadata[KEY];
+            metadata.start = { ...metadata.start, [id]: [...(manualBatches(metadata.start?.[id]) ?? []), batch] };
+        }
+        await ctx.saveChat();
+    } finally { preset.free(); }
+}

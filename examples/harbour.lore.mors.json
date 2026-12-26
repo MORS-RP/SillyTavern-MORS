@@ -1,0 +1,25 @@
+{
+  "format": "mors.lore",
+  "version": "0.1",
+  "book": { "name": "Harbor and Lighthouse", "language": "en", "license": "CC0-1.0" },
+  "entries": [
+    {
+      "id": "lighthouse",
+      "content": "The lighthouse on the island flashes twice just before the ferry arrives.",
+      "activation": { "mode": "triggered", "triggers": [{ "type": "keyword", "keys": ["lighthouse", "beacon"] }] },
+      "placement": { "slot": "after_character" }
+    },
+    {
+      "id": "ferry",
+      "content": "The last ferry leaves from pier five at midnight.",
+      "activation": { "mode": "triggered", "triggers": [{ "type": "regex", "pattern": "ferr(?:y|ies)", "flags": "i" }] },
+      "placement": { "slot": "at_depth", "depth": 1, "role": "system" }
+    },
+    {
+      "id": "storm",
+      "title": "Storm warning",
+      "content": "The harbormaster closed the anchorage until dawn because of the storm.",
+      "activation": { "mode": "manual" }
+    }
+  ]
+}

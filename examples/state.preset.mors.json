@@ -1,0 +1,27 @@
+{
+  "format": "mors.preset",
+  "version": "0.1",
+  "id": "org.mors-rp.st.journal",
+  "name": "Ship's Log",
+  "license": "CC0-1.0",
+  "requires": { "state": "S2" },
+  "variables": [
+    { "scope": "chat", "name": "visits", "type": "number", "default": 0, "description": "Number of port visits." },
+    { "scope": "chat", "name": "port", "type": "text", "default": "Harbor", "description": "Current port." },
+    { "scope": "chat", "name": "cargo", "type": "list", "default": [], "description": "Items in the hold, as a JSON list." },
+    { "scope": "global", "name": "ship", "type": "text", "default": "Swallow", "description": "Ship name for every chat that uses this preset." },
+    { "scope": "turn", "name": "route", "type": "text", "default": "By sea" }
+  ],
+  "blocks": [
+    { "id": "log", "content": "{{#set chat.visits = chat.visits + 1}}Play {{ char }} aboard the {{ global.ship }}. Port visit #{{ chat.visits }}. Current port — {{ chat.port }}. Cargo — {{ chat.cargo }}. Route — {{ turn.route }}. The boatswain is {{ pick(['Leo', 'Iris', 'Mira'], 'bosun') }}." },
+    { "id": "before", "source": { "from": "lore", "anchor": "before_character" } },
+    { "id": "character", "source": { "from": "card.description" } },
+    { "id": "after", "source": { "from": "lore", "anchor": "after_character" } },
+    { "id": "history", "source": { "from": "history" } },
+    { "id": "instructions", "content": "Write a short scene in port. When the ship arrives at a new port, end your reply with [PORT: name]. Add [CARGO: item] for each item loaded." }
+  ],
+  "captures": [
+    { "id": "arrival", "pattern": "\\[PORT: ([^\\]\\n]+)\\]", "ops": [{ "op": "set", "var": "chat.port", "value": "$1" }] },
+    { "id": "loading", "pattern": "\\[CARGO: ([^\\]\\n]+)\\]", "ops": [{ "op": "push", "var": "chat.cargo", "value": "$1" }] }
+  ]
+}

@@ -1,0 +1,428 @@
+#mors_st .mors-body, #mors_st #mors_fields {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 0;
+    overflow-wrap: anywhere;
+}
+#mors_st .mors-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    justify-content: space-between;
+}
+#mors_st .mors-row > .text_pole, #mors_st .mors-row > label {
+    min-width: 0;
+    flex: 1;
+    margin: 0;
+}
+#mors_st .menu_button {
+    margin: 0;
+    width: auto;
+    min-width: 30px;
+    flex-shrink: 0;
+}
+#mors_st details .mors-row { flex-wrap: wrap; margin-top: 6px; }
+#mors_st small { opacity: .85; }
+#mors_st small:empty, #mors_st [hidden], #mors_st #mors_actions:empty { display: none; }
+#mors_st summary { cursor: pointer; }
+#mors_st #mors_options, #mors_st #mors_output, #mors_st #mors_state, #mors_st #mors_trace_settings {
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 6px;
+    padding: 8px;
+}
+#mors_st #mors_output { max-height: 45vh; overflow-y: auto; }
+#mors_st #mors_output p, #mors_st #mors_status {
+    white-space: pre-wrap;
+    margin: 0 0 6px;
+}
+#mors_st #mors_output b { display: block; opacity: .75; font-size: .85em; }
+#mors_st .mors-error { color: var(--warning, #fcaa76); }
+.mors-state-fields, .mors-recorded-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 0 4px;
+}
+.mors-state-fields [data-variable] {
+    border-top: 1px solid var(--SmartThemeBorderColor);
+    padding: 6px 0 2px;
+    min-width: 0;
+}
+.mors-state-fields [data-variable] > summary { font-size: .92em; }
+.mors-state-fields [data-variable] > summary small {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding-left: 1.25em;
+}
+.mors-state-fields .text_pole { margin: 6px 0 0; width: 100%; }
+.mors-state-fields textarea {
+    resize: vertical;
+    min-height: 3em;
+    max-height: 32vh;
+    white-space: pre-wrap;
+    font-family: var(--monoFontFamily, monospace);
+}
+.mors-state-fields pre { white-space: pre-wrap; font-size: .85em; }
+#mors_st #mors_state_status { white-space: pre-wrap; }
+#mors_st #mors_fields > label:not(.checkbox_label) { display: block; }
+#mors_st #mors_fields select[multiple] { min-height: 6em; }
+#mors_st .mors-drag { outline: 1px dashed var(--SmartThemeQuoteColor); }
+#mors_st #mors_books .mors-row { margin-bottom: 4px; }
+#mors_st #mors_books label { word-break: break-word; }
+#mors_st button:disabled { opacity: .45; cursor: default; }
+#mors_st #mors_manual:empty { display: none; }
+
+/* ST still uses its ordinary prompts for background requests. Only display the MORS rows here. */
+#completion_prompt_manager.mors-blocks #completion_prompt_manager_list li[data-pm-identifier]:not([data-pm-identifier^="mors_st_mors-"]),
+#completion_prompt_manager.mors-blocks .completion_prompt_manager_footer,
+#completion_prompt_manager.mors-blocks .completion_prompt_manager_header > :last-child,
+#completion_prompt_manager.mors-blocks #completion_prompt_manager_list .prompt_manager_prompt_tokens {
+    display: none;
+}
+#completion_prompt_manager.mors-blocks .completion_prompt_manager_header_advanced::after {
+    content: 'MORS';
+    margin-left: .4em;
+    font-weight: 600;
+}
+#completion_prompt_manager.mors-blocks #completion_prompt_manager_list li.completion_prompt_manager_prompt {
+    grid-template-columns: minmax(0, 1fr) 55px;
+}
+#completion_prompt_manager.mors-blocks #completion_prompt_manager_list li.completion_prompt_manager_prompt .prompt_manager_prompt_controls > span:first-child {
+    display: none;
+}
+#completion_prompt_manager.mors-blocks #completion_prompt_manager_list .completion_prompt_manager_prompt_name {
+    white-space: normal;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+#mors_edit_note {
+    display: block;
+    margin: 4px 0 8px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+#mors_edit_note.mors-error { color: var(--warning, #fcaa76); }
+#completion_prompt_manager_popup_entry_form_save[aria-busy="true"] { pointer-events: none; opacity: .5; }
+
+mors-manual[hidden], mors-manual:empty { display: none !important; }
+mors-manual {
+    display: inline-flex;
+    align-items: center;
+    font-size: .9em;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+mors-manual .checkbox_label { display: inline-flex; gap: .45em; align-items: center; margin: 0; cursor: pointer; }
+mors-manual .mors-attach { width: auto; margin: 0; font-size: inherit; }
+#world_popup_entries_list .WIEntryTitleAndStatus:has(option[value="manual"]) {
+    flex: 1 1 240px;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+#world_popup_entries_list mors-manual { flex-basis: 100%; padding: 3px 0; }
+.rbt-wi .rbt-wi-dot.manual { background: #e6ad58; }
+.rbt-wi .rbt-wi-cardbody mors-manual { align-self: flex-start; margin: 3px 0; font-size: 13px; }
+.rbt-wi mors-manual input { accent-color: var(--accent, #4a9df8); }
+.rbt-wi mors-manual .mors-attach { background: var(--bg3); color: inherit; border: 0; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+@media (max-width: 580px) {
+    .rbt-wi .rbt-vseg.rbt-wi-seg:has(.rbt-wi-dot.manual) { display: grid; grid-template-columns: repeat(2, 1fr); }
+}
+#world_popup_entries_list select[name="entryStateSelector"]:has(option[value="manual"]):not(:has(option[value="manual"]:checked)) {
+    width: 3.2em !important;
+}
+
+/* The host keeps all native controls. Only linked MORS rows opt in. */
+@keyframes mors-rb-mounted { from { outline-offset: 0; } to { outline-offset: 0; } }
+.rbt-wi:not(#rbt-wi-root > .rbt-wi) { animation: mors-rb-mounted 1ms; }
+.rbt-wi [data-mors-manual] :is(.rbt-wi-title, .rbt-wi-cardname) .rbt-wi-dot { background: #e6ad58; }
+.rbt-wi [data-mors-manual] .rbt-wi-trigcell:has(.mors-rb-label) > :not(.mors-rb-label),
+.rbt-wi [data-mors-manual] .rbt-wi-cardbody > .rbt-wi-keys,
+.rbt-wi [data-mors-manual] .rbt-wi-cardbody > .rbt-wi-label:has(+ .rbt-wi-keys),
+.rbt-wi[data-mors-keywords] .rbt-wi-list > [data-mors-manual],
+.rbt-wi[data-mors-list] > :is(.rbt-wi-list, .rbt-wi-colhead) { display: none !important; }
+.rbt-wi[data-mors-list] .rbt-lb .rbt-side-pill.on:not(.mors-rb-filter) {
+    background: transparent;
+    color: var(--t2);
+}
+.rbt-wi .rbt-wi-sub[data-mors-subtitle],
+.rbt-wi .rbt-lb .rbt-side-pill[data-mors-label] { font-size: 0; }
+.rbt-wi .rbt-wi-sub[data-mors-subtitle]::after { content: attr(data-mors-subtitle); font-size: 12px; }
+.rbt-wi .rbt-side-pill[data-mors-label]::after { content: attr(data-mors-label); font-size: 12px; }
+.rbt-wi .mors-rb-list { display: grid; gap: 6px; font-size: 13px; }
+.rbt-wi .mors-rb-list > label { display: flex; align-items: center; gap: 7px; cursor: pointer; margin: 4px 0; }
+.rbt-wi .mors-rb-item {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px;
+    background: var(--g2); color: var(--t1); border-radius: var(--rbd-r-m, 8px);
+}
+.rbt-wi .mors-rb-name { flex: 1 1 200px; font-weight: 500; overflow-wrap: anywhere; }
+.rbt-wi .mors-rb-name small { color: var(--t3); margin-right: 5px; font-variant-numeric: tabular-nums; }
+.rbt-wi .mors-rb-item mors-manual { font-size: inherit; }
+.rbt-wi .mors-rb-item .mors-rb-set { display: inline-flex; gap: 5px; align-items: center; padding: 6px 9px; border: 0; border-radius: 12px; color: var(--t2); background: var(--g3); cursor: pointer; }
+.rbt-wi .mors-rb-item .mors-rb-set.on { background: var(--accent-soft); color: var(--accent); }
+.rbt-wi .mors-rb-item .mors-rb-set:not(.on) .rbt-wi-dot { background: var(--t3); }
+.rbt-wi .mors-rb-empty { padding: .8em; color: var(--t2); }
+@media (max-width: 680px) {
+    .rbt-wi:has(.mors-rb-filter) .rbt-lb-row { align-items: flex-start; }
+    .rbt-wi:has(.mors-rb-filter) .rbt-lb-row > .rbt-side-filter { flex-wrap: wrap; gap: 2px; }
+    .rbt-wi:has(.mors-rb-filter) .rbt-wi-colhead:not(:has(.rbt-wi-collapse)),
+    .rbt-wi:has(.mors-rb-filter) .rbt-wi-colhead > :not(.rbt-wi-colname) { display: none; }
+    .rbt-wi:has(.mors-rb-filter) .rbt-wi-colhead:has(.rbt-wi-collapse) { display: flex; justify-content: flex-end; }
+    .rbt-wi:has(.mors-rb-filter) .rbt-wi-colname { font-size: 0; }
+}
+
+/* Trace follows the ST message toolbar when RedBird moves it below the reply. */
+#chat .mes .mes_buttons > .mors-trace-button {
+    background: transparent;
+    border: 0;
+    padding: 0 4px;
+    color: inherit;
+    cursor: pointer;
+    font-size: 1em;
+    min-width: 24px;
+}
+#chat .mes .mes_buttons > .mors-trace-button:is(:focus-visible, :hover) { color: #87c6ff; opacity: 1; }
+#mors_trace_settings .checkbox_label { margin: 8px 0; align-items: flex-start; }
+.popup:has(.mors-trace) { width: min(840px, 94vw); min-width: 0; max-width: 96vw; }
+.mors-trace {
+    --trace-accent: var(--rbd-accent, #75bfff);
+    --trace-rule: var(--SmartThemeBorderColor, #8885);
+    --trace-bg: color-mix(in srgb, currentColor 6%, transparent);
+    display: flex;
+    flex-direction: column;
+    text-align: start;
+    height: min(760px, 79dvh);
+    min-height: 0;
+    overflow-wrap: anywhere;
+}
+.mors-trace [hidden] { display: none !important; }
+.mors-trace .mors-trace-bar, .mors-trace .mors-trace-caption {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+.mors-trace .mors-trace-bar { font-size: 1.15em; flex-wrap: wrap; }
+.mors-trace .mors-trace-bar i { color: var(--trace-accent); margin-inline-end: 10px; }
+.mors-trace .mors-trace-bar select { margin: 0; width: auto; font-size: .85em; }
+.mors-trace .mors-trace-report {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    gap: 10px;
+    margin-top: 10px;
+    flex: 1;
+}
+.mors-trace .mors-trace-meta {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 12px;
+}
+.mors-trace .mors-trace-meta strong { font-size: .9em; }
+.mors-trace .mors-trace-meta small { grid-column: 1; opacity: .8; }
+.mors-trace .mors-trace-meta .menu_button {
+    margin: 0;
+    width: auto;
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    padding: 6px 10px;
+    font: inherit;
+    font-size: .88em;
+}
+.mors-trace .mors-trace-nav {
+    display: flex;
+    flex-wrap: wrap;
+    padding: 3px;
+    border-radius: 8px;
+    gap: 3px;
+    background: var(--trace-bg);
+}
+.mors-trace .mors-trace-nav:empty { display: none; }
+.mors-trace .mors-trace-nav button {
+    border: 0;
+    border-radius: 6px;
+    padding: 7px 10px;
+    white-space: nowrap;
+    font: inherit;
+    font-size: .9em;
+    cursor: pointer;
+    background: transparent;
+    color: inherit;
+}
+.mors-trace .mors-trace-nav small { opacity: .72; margin-left: 5px; }
+.mors-trace .mors-trace-nav button:hover { background: var(--trace-bg); }
+.mors-trace .mors-trace-nav button[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--trace-accent) 20%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--trace-accent) 35%, transparent);
+}
+.mors-trace .mors-trace-search { width: 100%; margin: 0; flex: none; padding: 7px 10px; }
+.mors-trace .mors-trace-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-inline-end: 4px;
+}
+.mors-trace .mors-trace-line { border-bottom: 1px solid var(--trace-rule); }
+.mors-trace .mors-trace-line > :first-child { display: flex; padding: 11px 6px; align-items: center; gap: 8px; }
+.mors-trace .mors-trace-line > :first-child::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--trace-accent);
+    flex-shrink: 0;
+}
+.mors-trace .mors-trace-line > .mors-trace-muted::before { background: currentColor; opacity: .35; }
+.mors-trace .mors-trace-line > .mors-trace-ok::before { background: #60cb9d; }
+.mors-trace .mors-trace-line > .mors-trace-warning::before { background: var(--warning, #fcaa76); }
+.mors-trace .mors-trace-caption { flex: 1; min-width: 0; }
+.mors-trace .mors-trace-caption b { font-size: .92em; font-weight: 500; }
+.mors-trace .mors-trace-caption small { text-align: end; opacity: .8; }
+.mors-trace summary { list-style: none; cursor: pointer; }
+.mors-trace summary:hover { background: var(--trace-bg); }
+.mors-trace summary::after { content: "›"; font-size: 1.2em; opacity: .75; line-height: 1; }
+.mors-trace details[open] > summary::after { transform: rotate(90deg); }
+.mors-trace pre {
+    padding: 10px 12px;
+    margin: 0 0 8px;
+    background: var(--trace-bg);
+    border-radius: 6px;
+    font-family: var(--monoFontFamily, monospace);
+    font-size: .87em;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+@media (max-width: 640px) {
+    .mors-trace .mors-trace-meta { grid-template-columns: minmax(0, 1fr); }
+    .mors-trace .mors-trace-meta .menu_button { grid-column: 1; grid-row: auto; justify-self: start; }
+    .mors-trace .mors-trace-caption { flex-direction: column; align-items: start; gap: 3px; }
+    .mors-trace .mors-trace-caption small { text-align: start; }
+    .mors-trace .mors-trace-nav button { padding: 6px 8px; }
+    .mors-trace .mors-trace-report { gap: 7px; }
+}
+
+/* Editing live values is an explicit action, separate from the recorded state. */
+.mors-trace .mors-live-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 0 0 6px;
+}
+.mors-trace .mors-live-bar strong { font-size: .96em; }
+.mors-trace .mors-live-editor {
+    border: 1px solid var(--trace-rule);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin: 0 0 12px;
+    background: var(--trace-bg);
+}
+.mors-trace .mors-live-status { display: block; opacity: .9; }
+.mors-trace .mors-live-status.mors-error { color: var(--warning, #fcaa76); opacity: 1; }
+.mors-trace .mors-live-editor .mors-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+}
+.mors-trace :is(.mors-live-bar, .mors-live-editor) .menu_button {
+    width: auto;
+    margin: 0;
+    padding: 6px 12px;
+    font: inherit;
+    font-size: .9em;
+    min-height: 32px;
+}
+.mors-trace .mors-edit-variables[aria-expanded="false"],
+.mors-trace .mors-live-editor .menu_button:first-child {
+    background: color-mix(in srgb, var(--trace-accent) 20%, transparent);
+    border-color: color-mix(in srgb, var(--trace-accent) 48%, transparent);
+}
+.mors-trace [data-variable] > summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 3px 8px;
+    padding: 4px 0;
+}
+.mors-trace [data-variable] > summary small {
+    grid-column: 1;
+    grid-row: 2;
+    padding: 0;
+    opacity: .75;
+}
+.mors-trace [data-variable] > summary::after { grid-area: 1 / 2 / span 2 / 3; align-self: center; }
+.mors-trace .mors-state-fields .text_pole { display: block; max-width: 100%; }
+.mors-trace .mors-state-fields .checkbox_label { margin-top: 6px; }
+.mors-trace .mors-recorded-heading {
+    display: block;
+    padding: 10px 0 2px;
+    border-top: 1px solid var(--trace-rule);
+    font-size: .96em;
+}
+@media (max-width: 520px) {
+    .mors-trace .mors-live-editor { padding: 8px; }
+    .mors-trace .mors-state-fields { gap: 4px; padding-top: 4px; }
+    .mors-trace .mors-state-fields [data-variable] { padding-top: 3px; }
+}
+.mors-state-scope {
+    --scope-accent: var(--rbd-accent, #75bfff);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.mors-state-scope > summary {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    list-style: none;
+    padding: 7px 10px;
+    border-radius: 6px;
+    font-weight: 600;
+    font-size: .92em;
+    cursor: pointer;
+    background: color-mix(in srgb, currentColor 6%, transparent);
+}
+.mors-state-scope > summary::-webkit-details-marker { display: none; }
+.mors-state-scope > summary::after {
+    content: "›";
+    margin-inline-start: auto;
+    font-size: 1.25em;
+    font-weight: 400;
+    line-height: 1;
+    opacity: .8;
+}
+.mors-state-scope[open] > summary::after { transform: rotate(90deg); }
+.mors-state-scope[open] > summary, .mors-state-scope > summary:hover {
+    background: color-mix(in srgb, var(--scope-accent) 15%, transparent);
+}
+.mors-state-scope > summary > .mors-scope-count {
+    border-radius: 10px;
+    padding: 1px 7px;
+    font-size: .85em;
+    font-weight: 500;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.mors-state-scope > .mors-scope-hint {
+    display: block;
+    padding: 6px 0;
+    opacity: .8;
+}
+.mors-state-scope .mors-trace-caption small {
+    max-width: 55%;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow: hidden;
+}
+@media (max-width: 520px) {
+    .mors-state-scope .mors-trace-caption small { max-width: 100%; }
+}

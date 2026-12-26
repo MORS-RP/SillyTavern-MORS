@@ -1,0 +1,18 @@
+{
+    "display_name": "MORS · Presets & Lorebooks",
+    "author": "MORS-RP",
+    "homePage": "https://github.com/MORS-RP/SillyTavern-MORS",
+    "version": "0.11.0",
+    "minimum_client_version": "1.20.1",
+    "loading_order": 95,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "generate_interceptor": "morsPrepareGeneration",
+    "hooks": {
+        "activate": "onActivate",
+        "disable": "onDisable",
+        "clean": "onClean"
+    }
+}
