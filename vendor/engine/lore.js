@@ -1,5 +1,7 @@
+import { conditions } from './conditions.js';
+import { stageLore } from './state.js';
 import { portable, splitmix64 } from '../logic/index.js';
-import { folding, loreSchema } from './validators.js';
+import { folding, loreSchema, lore2Schema } from './validators.js';
 import { map, list, object, parse, inspect, cyclic, unique, diag, names, cmp, count, } from './common.js';
 import { regex } from './regex.js';
 export const refOf = (ref) => ({
@@ -28,8 +30,9 @@ export function loadLorebooks(bindings) {
                 reserved.add(Number(/^\/entries\/(\d+)\//.exec(p)?.[1] ?? -1));
         });
         let invalid = false;
-        if (!loreSchema(json))
-            for (const e of loreSchema.errors) {
+        const schema = json?.version === '0.2' ? lore2Schema : loreSchema;
+        if (!schema(json))
+            for (const e of schema.errors) {
                 const m = /^\/entries\/(\d+)(?:\/|$)/.exec(e.instancePath);
                 if (m)
                     indices.add(+m[1]);
@@ -110,6 +113,12 @@ export function loadLorebooks(bindings) {
             }
         }
     }
+    if (books.some((b) => b.json.version === '0.2')) {
+        const checks = conditions({ books, entries, groups: [], ok: true, diagnostics }, { seed: '0' }, diagnostics, undefined, true);
+        for (const entry of entries)
+            if (checks.forEntry(entry).invalid)
+                entry.errors.add('condition');
+    }
     const sorted = [...groups.values()].sort((x, y) => cmp(x.name, y.name));
     for (const g of sorted) {
         const first = g.members.sort(order).find((e) => !e.errors.size);
@@ -129,6 +138,8 @@ export function loadLorebooks(bindings) {
     for (const e of entries)
         for (const checks of [e.errors, e.warnings])
             for (const check of checks) {
+                if (check === 'condition')
+                    continue;
                 const data = { check, ...(!e.id && { index: e.index }) };
                 diagnostics.push({
                     ...diag(checks === e.errors ? 'lore.invalid' : 'lore.lint', undefined, undefined, data),
@@ -207,7 +218,20 @@ export function join(entries = []) {
         .map((e, i) => (i ? e.joiner : '') + e.content)
         .join('');
 }
-export async function activate(loaded, input) {
+export function included(loaded, lore) {
+    const excluded = new Set(lore?.exclude);
+    if (!excluded.size)
+        return loaded;
+    return loadLorebooks(loaded.books.filter((b) => !excluded.has(b.binding)));
+}
+export async function activate(loaded, input, provided) {
+    loaded = included(loaded, input.lore);
+    if (input.lore?.budget) {
+        const budget = { ...input.budget, ...input.lore.budget };
+        if (input.lore.budget.tokens != null)
+            delete budget.context_fraction;
+        input = { ...input, budget };
+    }
     const diagnostics = [], rolls = [], keyword = input.profile === 'keyword';
     const chat = (input.chat ?? []).filter((m) => !m.hidden), history = (input.chat ?? []).flatMap((m) => (m.activated ? [m.activated] : []));
     const roll = (address) => {
@@ -222,6 +246,7 @@ export async function activate(loaded, input) {
             e.decision = { entry: e.ref };
         Object.assign(e.decision, { result: 'stopped', stage, reason }, extra);
     }
+    const conditionsOf = conditions(loaded, input, diagnostics, provided);
     const all = loaded.entries
         .filter((e) => e.id)
         .map((e) => {
@@ -261,13 +286,16 @@ export async function activate(loaded, input) {
             sticky,
             cooldown,
         };
+        const gates = conditionsOf.forEntry(e);
         const unsupported = new Set();
+        if (gates.unsupported)
+            unsupported.add('when');
         if (keyword) {
             if (a.probability < 1)
                 unsupported.add('probability');
             if (a.group)
                 unsupported.add('group');
-            if (duration || a.timing?.cooldown)
+            if (duration || a.timing?.cooldown || a.timing?.max_activations != null)
                 unsupported.add('timing');
             for (const t of list(a.triggers))
                 if (['tag', 'regex'].includes(t?.type))
@@ -275,15 +303,19 @@ export async function activate(loaded, input) {
             if (['named', 'at_depth'].includes(data.placement?.slot))
                 unsupported.add('slot');
         }
-        if (e.errors.size)
+        if (e.errors.size || gates.invalid)
             stop(c, 'eligibility', 'invalid', e.patterns.length ? { regex_errors: e.patterns } : {});
-        else if (data.enabled === false)
+        else if ((input.lore?.entries?.[ref]?.enabled ?? data.enabled) === false)
             stop(c, 'eligibility', 'disabled');
         else if (unsupported.size) {
             stop(c, 'eligibility', 'unsupported_condition');
             for (const feature of unsupported)
                 diagnostics.push({ ...diag('lore.unsupported', undefined, undefined, { feature }), ref });
         }
+        else if (book.json.version === '0.2' && gates.count >= a.timing?.max_activations)
+            stop(c, 'eligibility', 'max_activations');
+        else if (!gates.passes())
+            stop(c, 'eligibility', 'state_condition');
         else if (a.mode === 'manual' && !sticky && !input.manual?.includes(ref))
             stop(c, 'eligibility', 'manual_not_requested');
         if (sticky && c.eligible)
@@ -552,7 +584,18 @@ export async function activate(loaded, input) {
         by_slot[k] = v.filter((e) => e.content).map((e) => e.binding + '/' + e.id);
         texts[k] = join(v);
     }
+    for (const item of conditionsOf.rules.effects)
+        if (conditionsOf.unavailable.has(item.doc.binding) && !item.invalid && activated.includes(item.ref))
+            diagnostics.push({
+                ...diag('lore.unsupported', undefined, undefined, { feature: 'effects' }),
+                ref: item.ref,
+            });
+    const effects = conditionsOf.enabled && !provided
+        ? stageLore(conditionsOf.rules, conditionsOf.state, activated, diagnostics)
+        : undefined;
     return {
+        lore_part: effects?.lore ?? [],
+        staged: effects?.state,
         placed,
         by_slot,
         texts,

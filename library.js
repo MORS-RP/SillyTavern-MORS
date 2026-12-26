@@ -70,8 +70,9 @@ export async function inspectDocument(source) {
     } catch {
         throw Error('Invalid JSON.');
     }
-    if (!['mors.preset', 'mors.lore'].includes(json?.format) || json.version !== '0.1') {
-        throw Error('Expected MORS Preset 0.1 or MORS Lore 0.1.');
+    if (!(json?.format === 'mors.preset' && json.version === '0.1')
+        && !(json?.format === 'mors.lore' && ['0.1', '0.2'].includes(json.version))) {
+        throw Error('Expected MORS Preset 0.1 or MORS Lore 0.1 / 0.2.');
     }
     await init();
     if (json.format === 'mors.preset') {
@@ -138,7 +139,7 @@ export async function saveDocument(id, json) {
     if (!file) throw Error('A selected file is missing. Select the files again.');
     const source = JSON.stringify(json, null, 2) + '\n';
     const result = await inspectDocument(source);
-    if (result.kind !== file.kind) throw Error('Expected MORS Preset 0.1 or MORS Lore 0.1.');
+    if (result.kind !== file.kind) throw Error('The edited document has a different MORS format.');
     const onServer = await fetch('/user/files/' + fileName(id), { cache: 'no-store' });
     if (!onServer.ok || await onServer.text() !== documents.get(id)) {
         throw Error('This MORS file has changed. Reload the page before editing it.');

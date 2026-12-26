@@ -113,6 +113,7 @@ function reasons() {
         send: 'User message', edit: 'Message edited', reprocess: 'Captures reprocessed',
         committed: 'Saved', cooldown: 'Cooling down', delay: 'Waiting for more messages',
         window: 'Outside the message range', limit: 'Limit reached', timeout: 'Timed out',
+        max_activations: 'Activation limit reached', state_condition: 'State condition was false',
         normal: 'Reply', swipe: 'Swipe', continue: 'Continuation', regenerate: 'Regeneration',
     };
 }
@@ -242,11 +243,19 @@ function addStateEditor(body, source, filter, onSaved) {
     }
 }
 
+// Older traces recorded bare operations instead of named capture batches.
+function captureOps(commit) {
+    return list(commit?.captures).flatMap(part => Array.isArray(part?.ops)
+        ? part.ops.map(op => ({ ...op, capture: part.capture, binding: part.binding }))
+        : [part]);
+}
+
 // Project only the saved (possibly redacted) document. A variable may be read
 // or written by many blocks, including through nested map and list paths.
 export function recordedState(assembly, commit) {
     const groups = new Map(['chat', 'global', 'turn', 'picks', 'opt'].map(scope => [scope, new Map()]));
     function entry(scope, name) {
+        if (!groups.has(scope)) groups.set(scope, new Map());
         const group = groups.get(scope);
         const path = scope === 'picks' ? 'pick(' + name + ')' : scope + '.' + name;
         if (!group.has(path)) group.set(path, {});
@@ -256,17 +265,25 @@ export function recordedState(assembly, commit) {
         for (const scope of ['chat', 'picks']) {
             for (const [name, value] of Object.entries(state?.[scope] ?? {})) entry(scope, name)[phase] = value;
         }
+        for (const [ns, values] of Object.entries(state?.namespaces ?? {})) {
+            for (const [name, value] of Object.entries(values)) entry('state', ns + '.' + name)[phase] = value;
+        }
     }
     for (const [name, value] of Object.entries(assembly.options ?? {})) entry('opt', name).Value = value;
     for (const pick of list(assembly.picks)) (entry('picks', pick.key).Picks ??= []).push(pick);
     function record(path, label, event) {
-        const match = /^(chat|turn|global|opt)\.([^.\[]+)/.exec(path);
+        const match = /^(chat|turn|global|opt)\.([a-z0-9_]+)/i.exec(path)
+            ?? /^(state)\.([a-z0-9_]+\.[a-z0-9_]+)/i.exec(path);
         if (match) (entry(match[1], match[2])[label] ??= []).push(event);
     }
     for (const read of list(assembly.reads)) record(read.path, 'Assembly reads', read);
     for (const write of list(assembly.writes)) record(write.target, 'Writes', write);
     for (const read of list(commit?.reads)) record(read.path, 'Reply reads', read);
-    for (const capture of list(commit?.commit?.captures)) record(capture.var, 'Captures', capture);
+    for (const capture of captureOps(commit?.commit)) record(capture.var, 'Captures', capture);
+    for (const part of list(commit?.commit?.lore)) {
+        for (const op of list(part.ops)) record(op.var, 'Lore effects', { ...op, ref: part.ref });
+    }
+    for (const op of list(commit?.commit?.fallbacks)) record(op.var, 'Fallbacks', op);
     return groups;
 }
 
@@ -286,6 +303,7 @@ function renderReport(box, data, item, doc, error, index, swipe, part) {
     const why = reasons();
     const reason = key => Object.hasOwn(why, key) ? why[key] : key;
     const actions = list(data.traceActions);
+    const stops = list(doc?.extensions?.['mors-rp.lore02']?.stops);
     const entries = list(t?.entries ?? item?.lore?.entries);
     const ref = bookReferences(list(run?.books ?? item?.lore?.books));
     const diagnostics = [run, t, a, stage, item?.lore].flatMap(s => list(s?.diagnostics));
@@ -374,8 +392,9 @@ function renderReport(box, data, item, doc, error, index, swipe, part) {
             }
         });
     }
-    if (entries.length || item?.lore) {
-        tab('lore', 'Lore', entries.filter(e => e.result === 'delivered').length + '/' + entries.length, () => {
+    if (entries.length || stops.length || item?.lore) {
+        tab('lore', 'Lore', stops.length ? stops.length + ' stopped' : entries.filter(e => e.result === 'delivered').length + '/' + entries.length, () => {
+            for (const stop of stops) row(ref(stop.ref), reason(stop.reason), stop, 'muted');
             const cost = t?.budget ?? item?.lore?.budget;
             if (cost) row('Lore budget', join(unit(cost.used), cost.limit != null ? '/ ' + cost.limit : ''), cost);
             for (const e of entries) {
@@ -419,6 +438,7 @@ function renderReport(box, data, item, doc, error, index, swipe, part) {
                 row(c.id, !c.ran ? 'Skipped' : matches ? 'Matches · ' + matches : 'No match', c, matches ? 'ok' : 'muted');
             }
             if (stage.commit?.capture_error) row('capture.error', '', stage.commit.capture_error, 'warning');
+            for (const failure of list(stage.commit?.capture_errors)) row('capture.error', join(failure.capture, failure.reason), failure, 'warning');
             for (const transform of [...list(a.transforms), ...list(stage.transforms)]) {
                 row(transform.transform, join(transform.effect, transform.result), transform);
             }
@@ -440,7 +460,7 @@ function renderReport(box, data, item, doc, error, index, swipe, part) {
     if (!doc && !item?.lore && (data.commit || data.activated?.length || data.manual)) {
         tab('saved', 'Saved data', null, () => {
             for (const key of list(data.activated)) row(ref(key), 'Activated');
-            for (const op of [...list(data.commit?.template), ...list(data.commit?.captures)]) row(op.var, op.op);
+            for (const op of [...list(data.commit?.template), ...captureOps(data.commit)]) row(op.var, op.op);
             for (const batches of Object.values(data.manual ?? {})) {
                 for (const batch of list(batches)) for (const op of list(batch.ops)) row(op.var, 'State edited');
             }

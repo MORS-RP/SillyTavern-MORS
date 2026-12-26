@@ -79,7 +79,7 @@ export async function exportSource(file, api, title) {
     // An untouched document remains byte-for-byte identical for import deduplication.
     const source = JSON.stringify(json) === JSON.stringify(base) ? original : JSON.stringify(json, null, 2) + '\n';
     const result = await inspectDocument(source);
-    if (result.kind !== file.kind) throw Error('Expected MORS Preset 0.1 or MORS Lore 0.1.');
+    if (result.kind !== file.kind) throw Error('The exported document has a different MORS format.');
     return source;
 }
 

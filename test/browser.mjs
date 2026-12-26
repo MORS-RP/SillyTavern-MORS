@@ -323,23 +323,23 @@ async function checkClassic() {
     assert.match(first, /капитан порта/);
     assert.match(first, /два коротких/);
     assert.equal(reply.text, 'Фонарь горит.');
-    assert.equal(reply.state.commit.captures[0].value, 'дождь');
+    assert.equal(reply.state.commit.captures[0].ops[0].value, 'дождь');
     assert.deepEqual(reply.mirrored, reply.state);
     answer = 'Всё тихо. [ПОГОДА: снег]';
     const streamed = await send('Что теперь?', true);
     assert.match(JSON.stringify(requests[1].messages), /в гавани дождь/);
     assert.equal(streamed.text, 'Всё тихо.');
-    assert.equal(streamed.state.commit.captures[0].value, 'снег');
+    assert.equal(streamed.state.commit.captures[0].ops[0].value, 'снег');
     assert.deepEqual(streamed.mirrored, streamed.state);
     console.log('Streaming and non-streaming generation, captures and replay passed');
     answer = ' Идёт снег.';
     const continued = await send('', false, 'continue');
     assert.match(continued.text, /Всё тихо\..*Идёт снег\./s);
-    assert.equal(continued.state.commit.captures[0].value, 'снег');
+    assert.equal(continued.state.commit.captures[0].ops[0].value, 'снег');
     assert.equal(requests.at(-1).messages.at(-1).content, 'Всё тихо.');
     answer = 'Иначе. [ПОГОДА: град]';
     const regenerated = await send('', false, 'regenerate');
-    assert.equal(regenerated.state.commit.captures[0].value, 'град');
+    assert.equal(regenerated.state.commit.captures[0].ops[0].value, 'град');
     assert.match(JSON.stringify(requests.at(-1).messages), /в гавани дождь/);
     answer = 'Другой ответ. [ПОГОДА: ветер]';
     const swipe = direction => page.evaluate(async dir => {
@@ -347,8 +347,8 @@ async function checkClassic() {
         await ctx.swipe.to(null, dir, { source: 'slash_command', forceDuration: 0 });
         return ctx.chat.at(-1).extra.mors_st;
     }, direction);
-    assert.equal((await swipe('right')).commit.captures[0].value, 'ветер');
-    assert.equal((await swipe('left')).commit.captures[0].value, 'град');
+    assert.equal((await swipe('right')).commit.captures[0].ops[0].value, 'ветер');
+    assert.equal((await swipe('left')).commit.captures[0].ops[0].value, 'град');
     console.log('Continue, regenerate and swipe restoration passed');
     await page.evaluate(async () => {
         const ctx = SillyTavern.getContext();
@@ -580,8 +580,8 @@ async function checkClassic() {
     assert.equal(typeof requests.at(-1).prompt, 'string');
     assert.match(requests.at(-1).prompt, /Инструкция MORS для/);
     assert.match(requests.at(-1).prompt, /два коротких/);
-    assert.equal(text.state.commit.captures[0].value, 'штиль');
-    assert.equal((await unpackTrace(text.state.traces[0].trace)).turns[0].commit.commit.captures[0].var, 'chat.weather');
+    assert.equal(text.state.commit.captures[0].ops[0].value, 'штиль');
+    assert.equal((await unpackTrace(text.state.traces[0].trace)).turns[0].commit.commit.captures[0].ops[0].var, 'chat.weather');
     console.log('Text Completion with Instruct passed');
     const textPreset = await exportJson(() => page.locator('[data-preset-manager-export="textgenerationwebui"]').evaluate(el => el.click()), 'preset');
     assert.deepEqual(textPreset.blocks, savedDoc.blocks);
@@ -1051,7 +1051,7 @@ async function checkTrace() {
     assert.equal(first.run.includes_keys, false);
     assert.equal(first.events[0].kind, 'send');
     assert.doesNotMatch(JSON.stringify(first), /СЕКРЕТ42|ПОГОДА|дождь|Фонарь горит|Гавань и маяк/);
-    assert.equal(first.turns[0].commit.commit.captures[0].var, 'chat.weather');
+    assert.equal(first.turns[0].commit.commit.captures[0].ops[0].var, 'chat.weather');
     await tab('json');
     assert.equal(JSON.parse(await modal.locator('pre').innerText()).run.seed, first.run.seed);
     await close();

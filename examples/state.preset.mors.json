@@ -8,7 +8,7 @@
   "variables": [
     { "scope": "chat", "name": "visits", "type": "number", "default": 0, "description": "Number of port visits." },
     { "scope": "chat", "name": "port", "type": "text", "default": "Harbor", "description": "Current port." },
-    { "scope": "chat", "name": "cargo", "type": "list", "default": [], "description": "Items in the hold, as a JSON list." },
+    { "scope": "chat", "name": "cargo", "type": "list", "max": 100, "default": [], "description": "Items in the hold, as a JSON list." },
     { "scope": "global", "name": "ship", "type": "text", "default": "Swallow", "description": "Ship name for every chat that uses this preset." },
     { "scope": "turn", "name": "route", "type": "text", "default": "By sea" }
   ],

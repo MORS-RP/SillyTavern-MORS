@@ -8,7 +8,7 @@ function node(tag, text, className) {
 }
 
 const scopeLabels = {
-    chat: 'This chat', global: 'Global', turn: 'This turn', picks: 'Stable picks', opt: 'Preset options',
+    chat: 'This chat', global: 'Global', turn: 'This turn', picks: 'Stable picks', opt: 'Preset options', state: 'Shared state',
 };
 
 // Keep disclosure preferences for this page only. The three views stay independent.

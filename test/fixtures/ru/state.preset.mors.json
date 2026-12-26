@@ -8,7 +8,7 @@
   "variables": [
     { "scope": "chat", "name": "visits", "type": "number", "default": 0, "description": "Сколько раз герои заглянули в порт." },
     { "scope": "chat", "name": "port", "type": "text", "default": "Гавань", "description": "Текущий порт." },
-    { "scope": "chat", "name": "cargo", "type": "list", "default": [], "description": "Список грузов на борту." },
+    { "scope": "chat", "name": "cargo", "type": "list", "max": 100, "default": [], "description": "Список грузов на борту." },
     { "scope": "global", "name": "ship", "type": "text", "default": "Ласточка", "description": "Название корабля для всех чатов с этим пресетом." },
     { "scope": "turn", "name": "route", "type": "text", "default": "По морю" }
   ],

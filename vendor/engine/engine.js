@@ -1,9 +1,13 @@
 import { Scope } from '../logic/index.js';
 import { count, map, diag, own, names, cmp, } from './common.js';
 import { evaluate, recordReads, resolve } from './preset.js';
-import { active, replay, apply, capture } from './state.js';
+import { active, replay, derive } from './replay.js';
+import { bind, host, roots as stateRoots } from './binding.js';
+import { counts } from './history.js';
+import { apply, target as opTarget } from './operations.js';
+import { capture, stageLore, finishParts } from './state.js';
 import { Pipeline, displayFragment } from './transforms.js';
-import { activate, join, place, slots } from './lore.js';
+import { activate, included, join, place, slots, } from './lore.js';
 import { adapt, layout } from './layout.js';
 import { produce } from './trace.js';
 function time(clock) {
@@ -55,6 +59,8 @@ function start(input, diagnostics) {
         personality: names(input.card?.personality ?? '', people),
         scenario: names(input.card?.scenario ?? '', people),
         tags: input.card?.tags ?? [],
+        system_prompt: input.allowOverrides === false ? '' : names(input.card?.system_prompt ?? '', people),
+        post_history: input.allowOverrides === false ? '' : names(input.card?.post_history_instructions ?? '', people),
     };
     const persona = {
         name: people.user,
@@ -80,18 +86,23 @@ function start(input, diagnostics) {
         history[role + '_count'] = rows.length;
         history['last_' + role] = rows.at(-1)?.content ?? null;
     }
-    const start = structuredClone({
-        chat: { ...p.defaults.chat, ...(!s0 && input.state?.chat) },
-        picks: s0 ? {} : (input.state?.picks ?? {}),
-    });
-    let baseline = start;
-    const after = new Map();
-    for (const m of prior) {
-        if (!s0 && (m.commit || m.manual))
-            baseline = replay(p, baseline, m, diagnostics);
-        after.set(m, baseline);
+    const bindDiagnostics = [];
+    const boundBooks = input.books && included(input.books, input.loreSettings?.lore);
+    const rules = bind({
+        preset: p.json,
+        books: input.stateBooks ?? boundBooks?.books.filter((b) => b.json.version === '0.2'),
+        agents: input.agents,
+        stateLevel: level,
+    }, bindDiagnostics, p, boundBooks ? new Set() : undefined);
+    for (const [namespace, d] of rules.owners) {
+        const from = own(input.versions ?? {}, namespace);
+        if (from !== undefined && from !== d.version)
+            bindDiagnostics.push(diag('state.migrate', namespace, undefined, { namespace, kind: 'version', from, to: d.version }));
     }
-    const snapshot = partial && !s0 ? replay(p, baseline, partial, diagnostics, 'snapshot') : baseline;
+    diagnostics.push(...bindDiagnostics);
+    const { state: baseline, after, before: start, } = derive(rules, input.start, prior, diagnostics, input.state);
+    const snapshot = partial && !s0 ? replay(rules, baseline, partial, diagnostics, 'snapshot') : baseline;
+    const block = {};
     const roots = {
         ...people,
         gen,
@@ -102,7 +113,7 @@ function start(input, diagnostics) {
         group: input.group ?? { active: [], members: [] },
         time: time(clock),
         turn: p.defaults.turn,
-        chat: snapshot.chat,
+        ...stateRoots(p.declarations, snapshot),
         global: input.global ?? {},
     };
     const config = {
@@ -113,12 +124,15 @@ function start(input, diagnostics) {
         chatTypes: p.types.chat,
         turnTypes: p.types.turn,
         ignoreChat: s0,
+        ...host(rules, p.declarations, baseline, diagnostics, block),
     };
     const scope = new Scope(config);
     const options = resolve(p, scope, input.selections ?? {}, diagnostics);
-    if (level < p.json.requires?.state)
-        diagnostics.push(diag('state.level'));
     return {
+        rules,
+        bindDiagnostics,
+        block,
+        boundBooks,
         p,
         seed,
         clock,
@@ -157,9 +171,11 @@ async function prepareLore(input, c, pipe, cost) {
     const buckets = map(), diagnostics = pipe.diagnostics;
     let activation;
     if (input.books) {
-        activation = await activate(input.books, {
+        activation = await activate(c.boundBooks, {
             context: c.model.context != null ? { tokens: c.model.context } : undefined,
             ...input.loreSettings,
+            state: c.snapshot,
+            global: input.global,
             placed,
             author_note,
             seed: c.seed,
@@ -178,7 +194,7 @@ async function prepareLore(input, c, pipe, cost) {
                 scenario: c.card.scenario,
                 persona: c.persona.description,
             },
-        });
+        }, c.rules);
         diagnostics.push(...activation.diagnostics);
         Object.assign(buckets, activation.placed);
     }
@@ -262,6 +278,11 @@ async function prepareLore(input, c, pipe, cost) {
     };
 }
 const contexts = new WeakMap();
+function setState(scope, p, state) {
+    const view = stateRoots(p.declarations, state);
+    scope.setRoot('chat', view.chat);
+    scope.setRoot('state', view.state);
+}
 export async function assemble(input) {
     const diagnostics = [], c = start(input, diagnostics);
     try {
@@ -287,6 +308,17 @@ export async function assemble(input) {
                             : null;
             return { id: b.id, ran: reason === null, reason };
         });
+        const admitted = lore.activation?.activated ??
+            [
+                ...Object.values(input.lore?.anchors ?? {}).flat(),
+                ...Object.values(input.lore?.named ?? {}).flat(),
+                ...(input.lore?.at_depth ?? []),
+            ].map((e) => e.binding + '/' + e.id);
+        const effects = stageLore(c.rules, c.baseline, admitted, diagnostics);
+        const working = partial
+            ? replay(c.rules, effects.state, partial, [], 'snapshot', c.baseline)
+            : effects.state;
+        setState(scope, p, working);
         const historyIndex = p.blocks.findIndex((b) => !b.invalid && b.source?.from === 'history');
         const unit = (role, content, origin, owner) => ({
             role,
@@ -297,7 +329,7 @@ export async function assemble(input) {
         });
         const historyBlock = p.blocks[historyIndex];
         async function render(m, state, depth, continuing = false) {
-            scope.setRoot('chat', state.chat);
+            setState(scope, p, state);
             const role = ['user', 'assistant'].includes(m.role) ? m.role : 'system';
             const text = await pipe.run(m.content, role, 'prompt', { message: m.id, ...sw(m) }, depth);
             return unit(role, prefix(m, historyBlock?.source.names, c) + text, continuing ? { continue: m.id } : { history: m.id, ...sw(m) }, continuing ? undefined : historyIndex);
@@ -338,10 +370,12 @@ export async function assemble(input) {
                 if (!empty && b.template) {
                     if (b.source)
                         scope.setRoot('source', source);
+                    c.block.id = b.id;
+                    c.block.path = b.path;
                     const result = evaluate(scope, b, diagnostics, 'content', b.template);
                     recordReads(result, { block: b.id, unit: 'content' }, reads);
                     if (result.unsupported)
-                        diagnostics.push(diag('state.unsupported', b.id, b.path + '/content'));
+                        diagnostics.push(diag('state.unsupported', b.id));
                     for (const d of result.draws)
                         draws.push({ ...d, block: b.id });
                     if (result.limit) {
@@ -389,14 +423,17 @@ export async function assemble(input) {
         const saved = scope.state, staged = { chat: {}, picks: Object.fromEntries(picks.map((r) => [r.key, r.value])) };
         for (const w of writes)
             if (w.staged) {
-                const k = w.target.split('.')[1];
-                staged.chat[k] = saved.roots.chat[k];
+                const { ns, name } = opTarget(w.target);
+                if (ns === 'chat')
+                    staged.chat[name] = saved.roots.chat[name];
+                else if (c.rules.owners.has(ns))
+                    ((staged.namespaces ??= map())[ns] ??= map())[name] = saved.roots.state[ns][name];
             }
         if (blocks[historyIndex]?.ran)
             for (const [i, m] of visible.entries())
                 parts[historyIndex].push(await render(m, c.level === 'S1' ? snapshot : c.after.get(m), visible.length - 1 - i));
         const tail = partial
-            ? await render(partial, c.s0 ? snapshot : replay(p, c.baseline, partial, []), 0, true)
+            ? await render(partial, c.s0 ? snapshot : replay(c.rules, c.baseline, partial, []), 0, true)
             : undefined;
         placements.forEach((pl, i) => {
             if (pl.position === 'depth' && parts[i].length && i !== historyIndex) {
@@ -464,6 +501,7 @@ export async function assemble(input) {
             config: { ...c.config, roots: { ...c.config.roots, opt: options }, draws: consumed, work, loops },
             input,
             lore,
+            effects,
             assembly,
             starts: !partial &&
                 c.model.prefill &&
@@ -509,28 +547,30 @@ export async function commit(turn, reply) {
                 .filter((w) => w.staged)
                 .map((w) => ({ op: 'set', var: w.target, value: w.value }));
             const template = [...(old?.template ?? []), ...updates], picks = { ...old?.picks, ...turn.staged.picks };
-            state = partial && !s0 ? replay(p, baseline, partial, [], 'template') : structuredClone(baseline);
+            state = structuredClone(c.effects.state);
+            if (partial && !s0)
+                state = replay(c.rules, state, { ...partial, commit: { template: old?.template, picks: old?.picks } }, diagnostics, 'template', baseline);
             for (const op of updates)
-                apply(state.chat, p.types.chat, op);
+                apply(c.rules, state, op, 'preset', baseline);
             state.picks = { ...state.picks, ...picks };
-            const result = await capture(p, scope, state, raw, s0, ms, diagnostics);
+            const result = await capture(c.rules, state, raw, 'reply', baseline, ms, diagnostics, c.config.roots);
             commit = {
                 template,
                 picks,
-                captures: result.ops,
-                ...(result.error && { capture_error: result.error }),
+                ...result.parts,
+                ...(c.effects.lore.length && { lore: c.effects.lore }),
             };
             reads = result.reads;
             captures = result.records;
             stripped = result.stripped;
             text = result.text;
-            state = result.state;
+            state = finishParts(c.rules, result.state, baseline, commit, diagnostics, old || undefined, reply.agents);
             if (partial && !s0)
-                state = replay(p, state, partial, diagnostics, 'manual');
+                state = replay(c.rules, state, partial, diagnostics, 'manual');
         }
         else if (c.target && !s0)
-            state = replay(p, baseline, c.target, []);
-        scope.setRoot('chat', state.chat);
+            state = replay(c.rules, baseline, c.target, []);
+        setState(scope, p, state);
         const on = { reply: true }, reasoning = reply.reasoning == null ? null : { R: reply.reasoning, stored: null, display: null };
         let stored = null, display = null;
         if (!reason) {
@@ -576,15 +616,20 @@ export async function commit(turn, reply) {
     }
 }
 export async function reprocess(input, id) {
-    const diagnostics = [], c = start({ ...input, gen: { type: 'regenerate', target: id } }, diagnostics);
+    const diagnostics = [], path = active(input.history ?? []), i = path.findIndex((m) => m.id === id);
+    if (i < 0)
+        throw Error('Missing message ' + id);
+    const c = start({ ...input, history: input.history?.slice(0, i), gen: { type: 'normal' } }, diagnostics);
     try {
-        const m = c.target, prior = m.commit ?? {};
-        const state = c.s0 ? c.start : replay(c.p, c.baseline, m, diagnostics, 'template');
-        const result = await capture(c.p, c.scope, state, m.content, c.s0, c.ms, diagnostics);
-        const before = m.commit ? { template: [], picks: {}, captures: [], ...m.commit } : null;
-        const commit = result.error
-            ? before
-            : { template: prior.template ?? [], picks: prior.picks ?? {}, captures: result.ops };
+        const m = path[i], prior = m.commit ?? {};
+        const state = replay(c.rules, c.baseline, m, diagnostics, 'template');
+        const source = m.kind === 'greeting' ? 'greeting' : m.role === 'user' ? 'user' : 'reply';
+        const result = await capture(c.rules, state, m.content, source, source === 'greeting' ? undefined : c.baseline, c.ms, diagnostics, { ...c.config.roots, opt: c.options });
+        const before = m.commit ? { ...m.commit } : null;
+        const commit = { ...(source === 'reply' && { template: [], picks: {} }), ...prior };
+        delete commit.captures;
+        delete commit.capture_errors;
+        Object.assign(commit, result.parts);
         const event = {
             kind: 'reprocess',
             message_id: id,
@@ -612,8 +657,8 @@ export async function displayMessage(input, id) {
             throw Error('Display needs the id of a message on the active path');
         const message = c.prior[index];
         const depth = c.prior.slice(index + 1).filter((m) => !m.hidden).length;
-        if (c.level === 'S2')
-            c.scope.setRoot('chat', c.after.get(message).chat);
+        if (c.level !== 'S1')
+            setState(c.scope, c.p, c.after.get(message));
         const pipeline = new Pipeline(c.p, c.scope, c.people, c.ms, diagnostics);
         const show = async (text, role) => displayFragment(await pipeline.run(text, role, 'display', { message: id, ...sw(message) }, depth));
         const display = await show(message.content, message.role);
@@ -638,7 +683,16 @@ export async function processMessage(input, message, edit = false, depth) {
     try {
         const pipeline = new Pipeline(c.p, c.scope, c.people, c.ms, diagnostics);
         const target = { message: message.id ?? 'user', ...(edit && sw(path[index])) };
-        const stored = await pipeline.run(message.content, message.role, 'stored', target, depth, edit);
+        const accepted = !edit && message.role === 'user'
+            ? await capture(c.rules, c.baseline, message.content, 'user', c.baseline, c.ms, diagnostics, {
+                opt: c.options,
+                history: counts(c.prior),
+                global: input.global ?? {},
+            })
+            : undefined;
+        if (accepted)
+            setState(c.scope, c.p, accepted.state);
+        const stored = await pipeline.run(accepted?.text ?? message.content, message.role, 'stored', target, depth, edit);
         const event = {
             kind: edit ? 'edit' : 'send',
             message_id: target.message,
@@ -647,11 +701,12 @@ export async function processMessage(input, message, edit = false, depth) {
                 : { sent: message.content }),
             stored,
             diagnostics: [...diagnostics],
-            reads: [...pipeline.reads],
+            ...(accepted && { captures: accepted.records, commit: accepted.parts }),
+            reads: [...(accepted?.reads ?? []), ...pipeline.reads],
             ...pipeline.summary(['stored']),
         };
         const display = displayFragment(await pipeline.run(stored, message.role, 'display', { reply: true }, depth));
-        return { stored, display, diagnostics, event };
+        return { stored, display, diagnostics, event, commit: accepted?.parts, stateAfter: accepted?.state };
     }
     finally {
         c.scope.free();

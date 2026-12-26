@@ -1,18 +1,10 @@
 import { compile, Scope } from '../logic/index.js';
 import { presetSchema } from './validators.js';
-import { diag, object, own, map, parse, inspect, cyclic, pointer, position, unique, } from './common.js';
+import { diag, own, map, parse, inspect, cyclic, pointer, position, unique, } from './common.js';
 import { parts, portablePattern } from './patterns.js';
-export function fits(t, v) {
-    return (v == null ||
-        !t ||
-        t === 'any' ||
-        (t === 'map'
-            ? object(v)
-            : t === 'list'
-                ? Array.isArray(v)
-                : typeof v ===
-                    { text: 'string', toggle: 'boolean', bool: 'boolean', number: 'number' }[t]));
-}
+import { fits } from './operations.js';
+import { accessErrors, check, declarations, staticOps } from './binding.js';
+export { fits };
 function validate(o, v) {
     if (o.type === 'choice') {
         if (o.max === 1 ? v !== null && typeof v !== 'string' : !Array.isArray(v))
@@ -116,17 +108,12 @@ export function loadPreset(input) {
         if (loops.has(g.id))
             invalid('group_cycle', g.path + '/parent');
     }
-    for (const v of items('variables')) {
-        if (v.name in types[v.scope]) {
-            invalid('duplicate_variable', v.path + '/name', v.name);
-            continue;
-        }
+    const doc = declarations(json, 'preset', json.id, diagnostics), unbounded = new Set();
+    for (const v of doc.variables) {
         types[v.scope][v.name] = v.type ?? 'any';
-        defaults[v.scope][v.name] = v.default ?? null;
+        defaults[v.scope][v.name] = v.initial;
         if (v.scope === 'chat')
             profiles.add('state');
-        if (!fits(v.type, v.default))
-            diagnostics.push(diag('logic.type', v.name, v.path + '/default'));
     }
     const options = items('options'), blocks = items('blocks'), captures = items('captures'), transforms = items('transforms');
     for (const item of [...options, ...blocks, ...captures, ...transforms]) {
@@ -149,21 +136,22 @@ export function loadPreset(input) {
     const linter = new Scope({ chatTypes: types.chat, turnTypes: types.turn });
     function program(item, key, kind, source = item[key], offset = 0) {
         const p = compile(source, {
-            kind,
+            ...check(kind, types, !!item.source),
             item: item.id,
             chatVars: Object.keys(types.chat),
             choiceOptions: Object.keys(choices),
             wrapper: !!item.source,
         });
         programs.push(p);
-        if (p.diagnostics.length)
+        const errors = [...p.diagnostics, ...accessErrors(p, doc)];
+        if (errors.length)
             item.invalid = true;
         if (p.state)
             profiles.add('state');
         if (p.logic)
             profiles.add('logic');
         for (const d of [
-            ...p.diagnostics,
+            ...errors,
             ...linter.lints(p),
             ...p.comparisons
                 .filter((c) => choices[c.key]?.max > 1)
@@ -237,15 +225,7 @@ export function loadPreset(input) {
             item.condition = program(item, 'when', capture ? 'capture_when' : 'transform_when');
         let pattern = item.pattern, check = true;
         if (capture) {
-            item.ops.forEach((op, i) => {
-                const [, name, part] = op.var.split('.'), path = item.path + '/ops/' + i + '/var';
-                if (!(name in types.chat)) {
-                    invalid('capture_var', path, item.id);
-                    item.invalid = true;
-                }
-                else if (part && !['any', 'map'].includes(types.chat[name]))
-                    diagnostics.push(diag('logic.type', item.id, path));
-            });
+            staticOps(doc, item, 'ops', diagnostics, unbounded);
         }
         else {
             item.replace ??= '';
@@ -287,7 +267,7 @@ export function loadPreset(input) {
     linter.free();
     if (native && json.requires?.transforms === 'portable')
         diagnostics.push(diag('transform.not_portable', undefined, '/requires/transforms'));
-    if (captures.length || json.requires?.state > 'S0')
+    if (captures.length || json.uses?.length || (json.requires?.state && json.requires.state !== 'S0'))
         profiles.add('state');
     if (profiles.has('state'))
         profiles.add('logic');
@@ -296,6 +276,7 @@ export function loadPreset(input) {
     if (json.requires?.profiles && [...profiles].some((x) => !json.requires.profiles.includes(x)))
         diagnostics.push(diag('preset.profiles', undefined, '/requires/profiles'));
     const preset = {
+        declarations: doc,
         json,
         defaults,
         types,

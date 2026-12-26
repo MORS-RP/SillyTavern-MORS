@@ -22,7 +22,7 @@ export function inspect(value, lore, visit, path = '') {
     for (const [k, v] of Object.entries(value)) {
         const p = path + '/' + pointer(k);
         if (lore
-            ? /^\/(book\/state|entries\/\d+\/activation\/when)$/.test(p)
+            ? /^\/(book\/state|entries\/\d+\/(activation\/when|effects)|book\/when|groups\/\d+\/when)$/.test(p)
             : /^\/variables\/\d+\/default$/.test(p))
             continue;
         visit(p, v, reserved.has(k) && (lore || !/^\/blocks\/\d+\/placement\/cases$/.test(path)));
@@ -36,9 +36,10 @@ export function diag(code, id, path, data, pos) {
         'capture.error',
         'logic.parse',
         'logic.limit',
+        'state.namespace_conflict',
     ].includes(code)
         ? 'error'
-        : code === 'source.unknown_channel'
+        : ['source.unknown_channel', 'state.locked', 'state.migrate'].includes(code)
             ? 'info'
             : 'warning';
     return {

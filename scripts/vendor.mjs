@@ -4,7 +4,7 @@ import { resolve, join } from 'node:path';
 
 const engine = resolve(process.argv[2] || '../mors-js');
 const logic = join(engine, 'node_modules/@mors-rp/logic');
-for (const [dir, name, version] of [[engine, '@mors-rp/engine', '0.1.0'], [logic, '@mors-rp/logic', '0.2.0']]) {
+for (const [dir, name, version] of [[engine, '@mors-rp/engine', '0.2.0'], [logic, '@mors-rp/logic', '0.3.0']]) {
     const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'));
     if (pkg.name !== name || pkg.version !== version) throw Error('Expected ' + name + '@' + version);
 }

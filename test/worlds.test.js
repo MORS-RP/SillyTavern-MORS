@@ -117,3 +117,20 @@ test('RedBird binds only keyed rows belonging to this book and list, without rel
     assert.equal(keyedRows({}, 'A', list).size, 0);
     assert.equal(keyedRows(null, 'A', list).size, 0);
 });
+
+test('Lore 0.2 keeps State declarations, conditional activation and effects through World Info edits', () => {
+    const source = {
+        format: 'mors.lore', version: '0.2',
+        book: { name: 'Islands', state: { namespace: 'islands', level: 'S2', state_version: '1',
+            variables: [{ name: 'seen', type: 'bool', default: false }] } },
+        entries: [{ id: 'shore', content: 'Land!', activation: { mode: 'always', when: 'not state.islands.seen', timing: { max_activations: 1 } },
+            effects: [{ op: 'set', var: 'state.islands.seen', value: true }] }],
+    };
+    const world = native(source);
+    world.entries[0].content = 'Land ahead.';
+    const saved = mergeWorld(source, world);
+    validate(saved);
+    const expected = structuredClone(source);
+    expected.entries[0].content = world.entries[0].content;
+    assert.deepEqual(saved, expected);
+});

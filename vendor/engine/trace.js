@@ -18,7 +18,7 @@ function canonical(v) {
 }
 const bytes = (s) => new TextEncoder().encode(s);
 const hex = (b) => Array.from(new Uint8Array(b), (v) => v.toString(16).padStart(2, '0')).join('');
-async function digest(v) {
+export async function digest(v) {
     return 'sha256:' + hex(await crypto.subtle.digest('SHA-256', bytes(canonical(v))));
 }
 function diagnostic({ ref, level, ...rest }) {
@@ -122,21 +122,37 @@ async function redact(run, t, options, choices, events = []) {
             return Promise.all(v.map((x) => value(x, choice)));
         return typeof v === 'string' && !run.includes_text && !choice?.values.includes(v) ? hidden(v) : v;
     }
-    async function values(map, options = false) {
+    async function values(map = {}, options = false) {
         for (const [k, v] of Object.entries(map))
             map[k] = await value(v, options ? own(choices, k) : undefined);
     }
     async function state(s) {
         await values(s.chat);
         await values(s.picks);
+        for (const group of Object.values(s.namespaces ?? {}))
+            await values(group);
     }
     async function field(o, k) {
         if (k in o)
             o[k] = await value(o[k]);
     }
+    async function redactPath(o) {
+        if (run.includes_text || !o?.var)
+            return;
+        const keys = [];
+        o.var = o.var.replace(/\[("(?:[^"\\]|\\.)*")\]/g, (_, k) => {
+            keys.push(JSON.parse(k));
+            return '[?]';
+        });
+        if (keys.length)
+            o.keys = await Promise.all(keys.map(hidden));
+    }
     async function operations(ops = []) {
-        for (const op of ops)
+        for (const op of ops) {
             await field(op, 'value');
+            await field(op, 'with');
+            await redactPath(op);
+        }
     }
     async function captures(items) {
         for (const r of items) {
@@ -149,9 +165,10 @@ async function redact(run, t, options, choices, events = []) {
             return;
         await values(commit.picks);
         await operations(commit.template);
-        await operations(commit.captures ?? []);
-        if (commit.capture_error)
-            await field(commit.capture_error, 'message');
+        await operations(commit.seeds);
+        await operations(commit.fallbacks);
+        for (const part of [...(commit.lore ?? []), ...(commit.captures ?? []), ...(commit.agents ?? [])])
+            await operations(part.ops);
     }
     for (const e of events) {
         if (e.kind === 'manual') {
@@ -165,11 +182,37 @@ async function redact(run, t, options, choices, events = []) {
             await persisted(e.after);
             await captures(e.captures);
         }
-        if (e.kind === 'send' || e.kind === 'edit')
+        if (e.kind === 'send' || e.kind === 'greeting') {
+            if (e.captures)
+                await captures(e.captures);
+            await persisted(e.commit);
+            if (e.kind === 'greeting')
+                await field(e, 'text');
+        }
+        if (e.kind === 'delete')
+            for (const fold of e.folds ?? []) {
+                await operations(fold.commit.ops);
+                await values(fold.commit.picks);
+            }
+        if (e.start_state)
+            await state(e.start_state);
+        if (e.kind === 'rebuild') {
+            await operations(e.seeds.before);
+            await operations(e.seeds.after);
+            for (const m of e.messages) {
+                await captures(m.captures);
+                await persisted(m.before);
+                await persisted(m.after);
+            }
+        }
+        if (e.kind === 'send' || e.kind === 'edit' || e.kind === 'greeting')
             for (const k of ['before', 'sent', 'edited', 'stored'])
                 await field(e, k);
     }
     const a = t.assembly, stage = t.commit;
+    for (const item of [run, t, a, stage, ...events])
+        for (const d of item?.diagnostics ?? [])
+            await redactPath(d.data);
     await field(t.gen, 'speaker');
     await values(t.selections, true);
     await values(a.options, true);
@@ -229,10 +272,14 @@ export async function produce(c, stage, id) {
     const records = ['assembly', 'assembly.reads', 'assembly.units', 'assembly.transforms'];
     if (stage)
         records.push('commit', 'commit.reads', 'commit.transforms');
-    if (lore.activation)
+    // Trace 0.3 has no enum for these Lore 0.2 eligibility reasons (L2-Q2).
+    const extraStops = lore.activation?.decisions
+        .filter((d) => ['max_activations', 'state_condition'].includes(d.reason))
+        .map((d) => ({ ref: refOf(d.entry), reason: d.reason }));
+    if (lore.activation && !extraStops.length)
         records.push('lore');
     const events = options.events?.map((e, seq) => {
-        const event = { ...e, seq, diagnostics: e.diagnostics.map(diagnostic) };
+        const event = { ...e, seq, diagnostics: e.diagnostics?.map(diagnostic) };
         if (!stage)
             for (const k of ['reads', 'transforms', 'unmatched', 'when_false'])
                 delete event[k];
@@ -253,13 +300,13 @@ export async function produce(c, stage, id) {
             'via.manual',
         ],
         name: '@mors-rp/engine',
-        version: '0.1.0',
+        version: '0.2.0',
         records,
         policy: 'portable',
         implements: {
             preset: {
                 profiles: ['core', 'logic', 'state', 'transforms'],
-                state: c.level,
+                state: c.level.level ?? c.level,
                 library_only: true,
                 transforms: 'native',
             },
@@ -281,16 +328,17 @@ export async function produce(c, stage, id) {
         const name = k === 'chat' ? 'history' : k === 'author_note' ? 'authorNote' : k;
         inputs[k] = await digest(input[name] ?? null);
     }
-    const books = await Promise.all((input.books?.books ?? []).map(async (b) => ({
+    const books = await Promise.all((c.boundBooks?.books ?? input.stateBooks ?? []).map(async (b) => ({
         binding: b.binding,
         scope: b.kind === 'character' ? 'card' : b.kind,
         name: b.json.book.name,
-        entries: b.json.entries.length,
+        entries: b.json.entries?.length ?? 0,
         digest: await digest(b.json),
         settings: { rank: b.rank },
     })));
     const settings = {
-        state_level: c.level,
+        state_level: c.level.level ?? c.level,
+        state_window: c.level.window,
         allow_overrides: input.allowOverrides ?? true,
         context_limit: assembly.budget.limit,
         transform_timeout_ms: c.ms,
@@ -305,6 +353,15 @@ export async function produce(c, stage, id) {
         books,
         inputs,
         settings,
+        owners: [...c.rules.owners]
+            .filter(([, d]) => d.vars.size)
+            .map(([key, d]) => ({
+            key,
+            kind: d.kind,
+            id: d.id,
+            state_version: d.version,
+            binding: d.binding,
+        })),
         start_state: c.start,
         includes_text: !!options.includeText,
         includes_keys: !!options.includeKeys,
@@ -315,7 +372,7 @@ export async function produce(c, stage, id) {
             method: 'tokenizer',
             tokenizer: input.budget?.tokenizer ?? (input.budget?.countTokens ? 'host' : 'codepoints/4'),
         },
-        diagnostics: [...p.diagnostics, ...(input.books?.diagnostics ?? [])].map(diagnostic),
+        diagnostics: [...p.diagnostics, ...c.bindDiagnostics, ...(c.boundBooks?.diagnostics ?? [])].map(diagnostic),
     };
     const loreDiagnostics = (d) => d.code === 'lore.unsupported' || d.code === 'lore.regex_timeout';
     const t = {
@@ -333,9 +390,11 @@ export async function produce(c, stage, id) {
         diagnostics: assembly.diagnostics.filter(loreDiagnostics).map(diagnostic),
         assembly: {
             ...assembly,
-            diagnostics: assembly.diagnostics.filter((d) => !loreDiagnostics(d)).map(diagnostic),
+            diagnostics: assembly.diagnostics
+                .filter((d) => !loreDiagnostics(d) && !c.bindDiagnostics.includes(d))
+                .map(diagnostic),
         },
-        ...(lore.activation && lorePart(c, assembly)),
+        ...(records.includes('lore') && lorePart(c, assembly)),
         ...(stage && {
             reply: stage.status === 'discarded'
                 ? null
@@ -343,10 +402,18 @@ export async function produce(c, stage, id) {
                     message_id: c.partial?.id ?? id ?? 'reply',
                     ...(c.partial?.swipes?.length > 1 && { swipe: c.partial.active }),
                 },
-            commit: { ...stage, diagnostics: stage.diagnostics.map(diagnostic) },
+            commit: { ...stage, diagnostics: stage.diagnostics?.map(diagnostic) },
         }),
     };
-    const trace = JSON.parse(JSON.stringify({ format: 'mors.trace', version: '0.3', producer, run, events, turns: [t] }, (_, v) => (typeof v === 'string' ? clean(v) : v)));
+    const trace = JSON.parse(JSON.stringify({
+        format: 'mors.trace',
+        version: '0.3',
+        producer,
+        run,
+        events,
+        turns: [t],
+        ...(extraStops?.length && { extensions: { 'mors-rp.lore02': { stops: extraStops } } }),
+    }, (_, v) => (typeof v === 'string' ? clean(v) : v)));
     await redact(trace.run, trace.turns[0], options, p.choices, trace.events);
     return trace;
 }
@@ -364,7 +431,7 @@ export async function refusalTrace(input, diagnostics, mode = 'recorded', seed =
     return {
         format: 'mors.trace',
         version: '0.3',
-        producer: { name: '@mors-rp/engine', version: '0.1.0', records: [] },
+        producer: { name: '@mors-rp/engine', version: '0.2.0', records: [] },
         run: {
             mode,
             seed: BigInt(seed).toString(),

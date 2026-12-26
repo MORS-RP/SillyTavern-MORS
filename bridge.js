@@ -1,4 +1,5 @@
 import { assemble, activate, commit, processMessage, reprocess } from './vendor/engine/index.js';
+import { withWorlds } from './worlds.js';
 import { KEY, context, openBooks, openPreset, selection } from './library.js';
 import { historyOf, stateInput, syncActive } from './state.js';
 import { keepTraces, recordAction, recordReply, traceOptions, traceSettings } from './trace.js';
@@ -172,15 +173,14 @@ export async function prepare(ctx, settings, type = 'normal', limit = null, prob
     }
     const preset = await openPreset(settings.preset, settings.options[settings.preset]);
     try {
-        const diagnostics = [];
         if (globalThis.crypto?.subtle) input.trace = recording;
-        Object.assign(input, stateInput(ctx, settings.preset, preset, diagnostics));
+        Object.assign(input, stateInput(ctx, settings.preset, preset));
         const { turn, messages, budget } = await assemblePrompt(ctx, input, preset, settings, limit);
         const text = ctx.mainApi === 'openai' ? null : await textPrompt(ctx, messages, turn);
         return {
             preset, turn, messages, text, budget, recording, activated: turn.activated,
             traceError: globalThis.crypto?.subtle ? undefined : 'crypto',
-            diagnostics: [...preset.diagnostics, ...input.books.diagnostics, ...diagnostics, ...turn.diagnostics]
+            diagnostics: [...preset.diagnostics, ...input.books.diagnostics, ...turn.diagnostics]
                 .filter(d => d.code !== 'budget.overflow'),
         };
     } catch (error) {
@@ -355,16 +355,17 @@ export async function acceptReply(job, index) {
  */
 export async function processStored(index, edit) {
     const ctx = context();
-    const settings = selection(ctx);
+    const settings = withWorlds(selection(ctx), ctx);
     const m = ctx.chat[index];
     if (!settings.enabled || !settings.preset || settings.missing || !m || m.is_system || (!edit && !m.is_user)) return;
     const input = hostInput(ctx, settings);
     const record = input.history[index];
     if (!edit) input.history.length = index;
+    input.books = await openBooks(settings.books);
     const preset = await openPreset(settings.preset, settings.options[settings.preset]);
     try {
         const done = await processMessage({ ...input, ...stateInput(ctx, settings.preset, preset), preset }, record, edit);
-        if (context().chat[index] !== m || m.mes !== record.content) return;
+        if (context().chat[index] !== m || m.mes !== record.content || selection().preset !== settings.preset) return;
         const old = m.extra?.[KEY];
         if (edit && old) {
             delete old.raw;
@@ -372,13 +373,21 @@ export async function processStored(index, edit) {
         }
         const show = done.display !== done.stored && preset.transforms.some(t => t.effects.includes('display'));
         const trace = traceSettings(ctx).enabled;
-        if (show || trace) {
+        // A send may update State even when no transform ran and Trace is off.
+        const captured = !edit && Object.keys(done.commit ?? {}).length > 0;
+        if (show || trace || captured) {
             const extra = m.extra ??= {};
             const data = extra[KEY] ??= { preset: settings.preset };
+            if (captured) {
+                if (data.preset === settings.preset) data.commit = done.commit;
+                else (data.commits ??= {})[settings.preset] = done.commit;
+                if (done.stored !== record.content && data.preset === settings.preset) data.raw = record.content;
+                if (!trace) data.traceDisabled = true;
+            }
             if (show && data.preset === settings.preset) data.display = done.display;
             if (trace) recordAction(m, data, done.event, settings.preset);
         }
-        if (show || trace || done.stored !== m.mes) {
+        if (show || trace || captured || done.stored !== m.mes) {
             m.mes = done.stored;
             syncActive(m);
             if (!edit) await ctx.saveChat();
@@ -397,12 +406,13 @@ export async function reprocessLast(settings, target) {
     if (input.history[index]?.role !== 'assistant') throw Error('No assistant message found.');
     const message = ctx.chat[index];
     const swipe = message.swipe_id;
+    input.books = await openBooks(withWorlds(settings, ctx).books);
     const preset = await openPreset(settings.preset, settings.options[settings.preset]);
     try {
         const result = await reprocess({ ...input, ...stateInput(ctx, settings.preset, preset), preset }, 'm' + index);
         if (context().chat[index] !== message || message.mes !== input.history[index].content
             || message.swipe_id !== swipe || selection().preset !== settings.preset) return;
-        if (result.commit && !result.diagnostics.some(d => d.code === 'capture.error')) {
+        if (result.commit && !result.commit.capture_errors?.length && !result.diagnostics.some(d => d.code === 'capture.error')) {
             const extra = message.extra ??= {};
             const data = { preset: settings.preset, activated: input.history[index].activated, commit: result.commit };
             keepOtherState(data, extra[KEY]);

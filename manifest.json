@@ -2,7 +2,7 @@
     "display_name": "MORS · Presets & Lorebooks",
     "author": "MORS-RP",
     "homePage": "https://github.com/MORS-RP/SillyTavern-MORS",
-    "version": "0.11.0",
+    "version": "0.12.0",
     "minimum_client_version": "1.20.1",
     "loading_order": 95,
     "requires": [],

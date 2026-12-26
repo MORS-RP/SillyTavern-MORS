@@ -83,14 +83,14 @@ test('captures, raw text, active swipe, edit and explicit reprocessing use the c
         assert.equal(m.swipes[0], 'Старый');
         assert.equal(m.swipes[1], m.mes);
         assert.equal(m.swipe_info[1].extra[KEY].raw, text);
-        assert.equal(historyOf(ctx.chat, preset).at(-1).commit.captures[0].value, 'снег');
+        assert.equal(historyOf(ctx.chat, preset).at(-1).commit.captures[0].ops[0].value, 'снег');
         assert.equal(historyOf(ctx.chat, 'other').at(-1).commit, undefined);
         m.mes = 'Видно солнце. [ПОГОДА: ясно]';
         await processStored(1, true);
         assert.equal(m.extra[KEY].raw, undefined);
-        assert.equal(m.extra[KEY].commit.captures[0].value, 'снег');
+        assert.equal(m.extra[KEY].commit.captures[0].ops[0].value, 'снег');
         await reprocessLast(settings);
-        assert.equal(m.extra[KEY].commit.captures[0].value, 'ясно');
+        assert.equal(m.extra[KEY].commit.captures[0].ops[0].value, 'ясно');
         assert.equal(m.swipes[1], m.mes);
     } finally { plan.preset.free(); }
 });
@@ -561,7 +561,7 @@ test('State preserves JSON values, nulls and the old record when reprocessing wo
     ctx.chat = JSON.parse(JSON.stringify(ctx.chat));
     const state = await readState();
     assert.equal(state.chat.docked, false);
-    assert.deepEqual(state.chat.rates, { 'мёд': [1, null, 3] });
+    assert.deepEqual({ ...state.chat.rates }, { 'мёд': [1, null, 3] });
     assert.deepEqual(state.global.flag, { key: '⚓' });
     await saveVariable(state, 'chat', 'docked', null);
     assert.equal((await readState()).chat.docked, null);
@@ -630,7 +630,7 @@ test('Trace projects the real turn, redacting messages, book data and captures b
     assert.equal(doc.run.mode, 'recorded');
     assert.equal(doc.events[0].kind, 'send');
     assert.equal(doc.turns[0].commit.R.$redacted.length, 'Свет. [ПОГОДА: дождь]'.length);
-    assert.equal(doc.turns[0].commit.commit.captures[0].var, 'chat.weather');
+    assert.equal(doc.turns[0].commit.commit.captures[0].ops[0].var, 'chat.weather');
     assert(doc.turns[0].entries.some(e => e.ref.entry === 'lighthouse' && e.result === 'delivered'));
     assert.doesNotMatch(JSON.stringify(doc), /Где маяк|ПОГОДА|Свет\\.|дождь|Смотритель маяка|Гавань и маяк/);
     assert.doesNotMatch(JSON.stringify(ctx.chat[0].extra[KEY]), /Где маяк/);
@@ -687,4 +687,92 @@ test('Trace can be disabled without losing state, and damaged or oversized trace
     const encoded = await packTrace(doc);
     assert(encoded.gzip.length < 512);
     assert.deepEqual(await unpackTrace(encoded), doc);
+});
+
+test('0.11.0 captures replay as one batch without rewriting the saved chat or its Trace', async () => {
+    selectJournal();
+    const flat = [{ op: 'set', var: 'chat.port', value: 'Rhodes' }, { op: 'push', var: 'chat.cargo', value: 'tea' }];
+    const commit = { template: [{ op: 'set', var: 'chat.visits', value: 5 }], picks: { bosun: 'Mira' }, captures: flat };
+    const manual = { [journal]: [{ ops: [{ op: 'set', var: 'chat.port', value: 'Malta' }] }] };
+    const data = { preset: journal, commit, manual };
+    const message = { name: 'Iris', mes: 'Docked.', extra: { [KEY]: data }, swipe_id: 0, swipes: ['Docked.'], swipe_info: [{}] };
+    ctx.chat.push(message);
+    const original = JSON.stringify(ctx.chat);
+    const view = await readState();
+    assert.equal(view.chat.port, 'Malta');
+    assert.equal(view.chat.visits, 5);
+    assert.deepEqual(view.chat.cargo, ['tea']);
+    assert.equal(view.picks.bosun, 'Mira');
+    assert.deepEqual(recordedState({}, { commit }).get('chat').get('chat.cargo').Captures, [flat[1]]);
+    const plan = await prepare(ctx, selection());
+    try {
+        assert.deepEqual(plan.turn.snapshot.chat.cargo, ['tea']);
+        assert.equal(plan.turn.snapshot.chat.port, 'Malta');
+        assert.equal(plan.turn.staged.chat.visits, 6);
+    } finally { plan.preset.free(); }
+    assert.equal(JSON.stringify(ctx.chat), original);
+    const next = await recordedReply('Порт. [ГРУЗ: мёд]');
+    assert.equal(next.commit.captures[0].ops[0].value, 'мёд');
+    assert.deepEqual((await readState()).chat.cargo, ['tea', 'мёд']);
+    assert.equal(JSON.stringify(ctx.chat.slice(0, 2)), original);
+    data.commits = { [journal]: commit };
+    data.preset = otherJournal;
+    assert.deepEqual(historyOf(ctx.chat, journal)[1].commit.captures[0].ops, flat);
+});
+
+test('Engine 0.2 user captures survive reload with Trace disabled, without firing again on edit', async () => {
+    selectJournal();
+    const id = 'mors-' + '3'.repeat(32);
+    const json = JSON.parse(journalSource);
+    json.captures.push({ id: 'destination', source: 'user', pattern: '\\[TO: ([A-Za-z]+)\\]', strip: true,
+        ops: [{ op: 'set', var: 'chat.port', value: '$1' }] });
+    source.set(id, JSON.stringify(json));
+    ctx.extensionSettings[KEY].files.push({ kind: 'preset', id });
+    ctx.extensionSettings[KEY].trace = { enabled: false };
+    configure({ preset: id });
+    ctx.chat[0].mes = 'Sail! [TO: Rhodes]';
+    await processStored(0, false);
+    assert.equal(ctx.chat[0].mes, 'Sail!');
+    assert.equal(ctx.chat[0].extra[KEY].commit.captures[0].capture, 'destination');
+    assert.equal(ctx.chat[0].extra[KEY].traceActions, undefined);
+    ctx.chat = JSON.parse(JSON.stringify(ctx.chat));
+    ctx.chat[0].mes = 'Edited. [TO: Malta]';
+    await processStored(0, true);
+    assert.equal((await readState()).chat.port, 'Rhodes');
+    const plan = await prepare(ctx, selection());
+    try { assert.equal(plan.turn.snapshot.chat.port, 'Rhodes'); } finally { plan.preset.free(); }
+});
+
+test('Lore 0.2 conditions, effects, namespace snapshots and captures follow the saved reply', async () => {
+    selectJournal();
+    const id = 'mors-' + '4'.repeat(32);
+    const json = { format: 'mors.lore', version: '0.2', book: {
+        name: 'Port',
+        state: { namespace: 'harbor', level: 'S2', state_version: '1', variables: [
+            { name: 'visited', type: 'bool', default: false }, { name: 'ship', type: 'text', default: '' },
+        ], captures: [{ id: 'ship', pattern: 'ship=([a-z]+)', ops: [{ op: 'set', var: 'state.harbor.ship', value: '$1' }] }] },
+    }, entries: [{ id: 'dock', content: 'First docking.', activation: { mode: 'always', when: 'not state.harbor.visited' },
+        effects: [{ op: 'set', var: 'state.harbor.visited', value: true }] }] };
+    source.set(id, JSON.stringify(json));
+    assert.equal((await inspectDocument(source.get(id))).kind, 'lore');
+    ctx.extensionSettings[KEY].files.push({ id, kind: 'lore' });
+    configure({ books: [id] });
+    const data = await recordedReply('ship=iris');
+    assert.deepEqual(data.activated, [id + '/dock']);
+    assert.equal(data.commit.lore[0].ops[0].value, true);
+    assert.equal(data.commit.captures[0].binding, id);
+    const view = await readState();
+    assert.equal(view.namespaces.harbor.visited, true);
+    assert.equal(view.namespaces.harbor.ship, 'iris');
+    const doc = await unpackTrace(data.traces[0].trace);
+    const turn = doc.turns[0];
+    const records = recordedState(turn.assembly, turn.commit).get('state');
+    assert.equal(records.get('state.harbor.visited')['Lore effects'][0].value, true);
+    assert.equal(records.get('state.harbor.ship').Captures[0].value.$redacted.length, 4);
+    const later = await recordedReply('Stay.');
+    assert.deepEqual(later.activated, []);
+    const trace = await unpackTrace(later.traces[0].trace);
+    assert.equal(trace.extensions['mors-rp.lore02'].stops[0].reason, 'state_condition');
+    ctx.chat.splice(1);
+    assert.equal((await readState()).namespaces.harbor.visited, false);
 });

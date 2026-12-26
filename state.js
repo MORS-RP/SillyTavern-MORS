@@ -1,12 +1,20 @@
-import { manual } from './vendor/engine/index.js';
-import { active, replay } from './vendor/engine/state.js';
+import { manual, stateStep } from './vendor/engine/index.js';
 import { fits } from './vendor/engine/preset.js';
-import { KEY, context, openPreset, selection } from './library.js';
+import { KEY, context, openBooks, openPreset, selection } from './library.js';
+import { withWorlds } from './worlds.js';
 import { recordAction } from './trace.js';
 
 function manualBatches(value) {
     if (!Array.isArray(value)) return undefined;
     return value.filter(batch => Array.isArray(batch?.ops));
+}
+
+// Engine 0.1 applied the entire flat capture list as one atomic batch. Keep that
+// boundary when reading old swipes. Never re-run rules or modify saved records.
+function engineCommit(commit) {
+    if (!Array.isArray(commit?.captures) || !commit.captures.length) return commit;
+    if (commit.captures.every(part => Array.isArray(part?.ops))) return commit;
+    return { ...commit, captures: [{ capture: 'legacy', ops: commit.captures }] };
 }
 
 /** SillyTavern mirrors the selected swipe's text and extra on the message itself.
@@ -23,7 +31,7 @@ export function historyOf(chat, presetId) {
             role: m.is_user ? 'user' : extra.type === 'narrator' ? 'narrator' : 'assistant',
             reasoning: extra.reasoning || undefined,
             activated: data?.activated,
-            commit: samePreset ? data.commit : data?.commits?.[presetId],
+            commit: engineCommit(samePreset ? data.commit : data?.commits?.[presetId]),
             manual: manualBatches(data?.manual?.[presetId]),
             raw: samePreset ? data.raw : undefined,
         };
@@ -37,19 +45,14 @@ export function syncActive(message, syncText = true) {
     message.swipe_info[index].extra = structuredClone(message.extra);
 }
 
-// Only the empty-history journal belongs in input.state. The engine replays
-// message commits itself, including hidden messages, before trimming the prompt.
-export function stateInput(ctx, id, preset, diagnostics = []) {
-    const start = manualBatches(ctx.chatMetadata[KEY]?.start?.[id]);
-    const initial = { chat: preset.defaults.chat, picks: {} };
-    const state = start?.length
-        ? replay(preset, initial, { id: null, path: '/start', manual: start }, diagnostics)
-        : initial;
+// Engine 0.2 derives the head from the opening journal and the active path.
+export function stateInput(ctx, id, preset) {
+    const opening = manualBatches(ctx.chatMetadata[KEY]?.start?.[id]);
     // A preset can only read its own explicitly declared profile preferences.
     const stored = ctx.extensionSettings[KEY]?.globals?.[id] ?? {};
     const global = Object.fromEntries(Object.entries(preset.defaults.global).map(([name, value]) =>
         [name, Object.hasOwn(stored, name) ? stored[name] : value]));
-    return { stateLevel: 'S2', state, global };
+    return { stateLevel: 'S2', start: opening?.length ? { manual: opening } : {}, global };
 }
 
 function location(ctx, id) {
@@ -72,15 +75,17 @@ export async function readState() {
     try {
         // ST may finish initializing swipe_id while MESSAGE_RECEIVED listeners
         // run. Read the actual active path only once the preset is ready.
+        const books = await openBooks(withWorlds(selection()).books);
         const currentCtx = context();
         if (selection(currentCtx).preset !== id || !currentCtx.getCurrentChatId()) return;
         const view = location(currentCtx, id);
-        const diagnostics = [];
-        const { state, global } = stateInput(currentCtx, id, preset, diagnostics);
-        let current = state;
-        for (const message of active(historyOf(currentCtx.chat, id))) {
-            if (message.commit || message.manual) current = replay(preset, current, message, diagnostics);
-        }
+        const input = stateInput(currentCtx, id, preset);
+        const { global } = input;
+        const { state: current, diagnostics } = await stateStep({
+            ...input, preset: preset.json, history: historyOf(currentCtx.chat, id),
+            books: books.books.filter(b => b.json.version === '0.2'),
+        }, { kind: 'head' });
+        if (!isCurrent(view)) return;
         return { ...view, ...current, global, presetId: preset.json.id, types: preset.types, variables: preset.json.variables ?? [],
             captures: Boolean(preset.json.captures?.length), diagnostics };
     } finally { preset.free(); }

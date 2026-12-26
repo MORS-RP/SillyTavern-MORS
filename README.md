@@ -2,7 +2,7 @@
 
 Import MORS presets and lorebooks into SillyTavern, edit them in **Prompt Manager** and **World Info**, and export your changes as MORS files. Open **Trace** on a reply to see which blocks ran, which lore entries matched and how the preset's variables changed.
 
-Requires **SillyTavern 1.20.1 or later**. Supports Chat Completion, Text Completion and optional RedBird Toolbox integration. This release reads MORS Preset 0.1 and MORS Lore 0.1 and bundles [mors-js](https://github.com/MORS-RP/mors-js) 0.1.0 and Logic 0.2.0.
+Requires **SillyTavern 1.20.1 or later**. Supports Chat Completion, Text Completion and optional RedBird Toolbox integration. Version 0.12.0 bundles [mors-js](https://github.com/MORS-RP/mors-js) 0.2.0 and Logic 0.3.0. It reads MORS Preset 0.1, Lore 0.1 and 0.2, and Trace 0.3.
 
 ## Install or update
 
@@ -13,6 +13,8 @@ https://github.com/MORS-RP/SillyTavern-MORS
 ```
 
 Leave the branch field blank, install and reload SillyTavern. Use SillyTavern's extension manager to check for updates.
+
+**Upgrading from 0.11.0** — Open **Extensions → Manage extensions**, click **Update** next to MORS and reload the page. Existing presets and books stay in your library. Earlier replies saved one list of capture operations. The extension replays that list as one batch in memory, preserving the original messages and traces. New captures keep their rule names and individual errors. Older extension versions cannot replay this new format.
 
 **Manual installation** is also available. Download the extension ZIP from the [latest release](https://github.com/MORS-RP/SillyTavern-MORS/releases/latest) and extract it into your profile's extensions directory. The default path from your SillyTavern root is `data/default-user/extensions/SillyTavern-MORS/manifest.json`. Substitute your profile name if needed. To update a ZIP installation, replace the files in the same folder. Keep only one copy of the extension.
 
@@ -31,6 +33,8 @@ The extension runs in a browser with WebAssembly and module workers. It needs no
 Click any group heading to expand or collapse its list. **This chat** starts open and **This turn** starts closed. **Global** and **Stable picks** have their own groups. The heading counts distinct variables. Each view remembers your open groups until you reload SillyTavern. Collapsing a group keeps any text you are editing.
 
 **Recorded state** groups a variable's snapshots, reads, writes and captures in a single row. Expand it to inspect the details for that generation. **Preset options** appears when the trace includes options. The filter opens groups with matches, shows the match count and restores your layout when cleared.
+
+With a MORS preset, State 0.1 supports capture rules on user messages as well as replies. **Shared state** in a recorded trace shows values owned by linked Lore 0.2 books, including entry effects. Recording preferences apply to those values too.
 
 **Current variables** and the State panel list all declared turn variables with their starting values. They reset for every generation. To inspect how they changed during a particular turn, open **Recorded state → This turn**. Only variables accessed or written during that generation appear there.
 
@@ -88,6 +92,8 @@ Selecting a native preset returns prompt assembly to SillyTavern. Enabled MORS l
 
 Import `.mors.json`, `.mors` or `.lore` through **World Info**. For plain `.json` MORS files or multiple files, use **Import MORS** in the extension. Native JSON imports keep their usual behavior.
 
+Use a **MORS preset** for Lore 0.2 books that depend on persistent State, including conditions, effects and captures. With a native SillyTavern preset, lore activation runs without a State host. World Info preserves Lore 0.2 fields when you edit ordinary entry text. Edit State declarations and rules in the source file.
+
 - Open **World Info → MORS · book name** or **RedBird → Lorebook → Switch**. Edit titles, keys, text, positions and activation settings. Create, duplicate or delete entries as usual. These changes apply to the shared library copy. Edit MORS-specific fields in the source format.
 - Link a book globally, to the chat, character or persona, or through the MORS panel. Overlapping links activate the book only once. The engine handles keywords, regular expressions, secondary keys, recursion, groups, probability, timers, depth and budgets.
 - Choose **Manual** in the World Info status menu or RedBird trigger controls. Link the book if prompted. Check **Active in this chat** to request the entry. Manual mode belongs to the book and ignores keyword matches. The activation checkbox belongs to the current chat. In RedBird, **Manual** above the list lets you search and switch entries together.
@@ -120,7 +126,7 @@ MORS trims history and examples according to the preset without deleting message
 
 ## Development
 
-The release includes the runtime and examples. The source project also includes tests and packaging scripts. Use Node.js 24 to run the tests. The bundled engine is ready to use. To rebuild it, use a built checkout of [mors-js at the pinned revision](https://github.com/MORS-RP/mors-js/tree/e7e6edeca5b51817021f38f2af1f9d14e9e88313) for the vendor step.
+The release includes the runtime and examples. The source project also includes tests and packaging scripts. Use Node.js 24 to run the tests. The bundled engine is ready to use. To rebuild it, use a built checkout of [mors-js at the pinned revision](https://github.com/MORS-RP/mors-js/tree/9051734c86151ad964a8b0263390a9c996ba1d5e) for the vendor step.
 
 ```sh
 npm run vendor -- ../mors-js
