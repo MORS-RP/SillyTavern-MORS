@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="284" viewBox="0 0 1200 284" role="img" aria-labelledby="title description">
+  <title id="title">MORS for SillyTavern</title>
+  <desc id="description">A ferry crosses Night Harbor under a crescent moon. A lighthouse shines over the water.</desc>
+  <defs>
+    <clipPath id="frame"><rect width="1200" height="284" rx="18"/></clipPath>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#0e1936"/><stop offset=".48" stop-color="#284969"/>
+      <stop offset=".78" stop-color="#ec967b"/><stop offset="1" stop-color="#f8c785"/>
+    </linearGradient>
+    <linearGradient id="water" x2=".05" y2="1">
+      <stop stop-color="#428099"/><stop offset=".32" stop-color="#225576"/><stop offset="1" stop-color="#102442"/>
+    </linearGradient>
+    <linearGradient id="haze">
+      <stop stop-color="#0b162e"/><stop offset=".35" stop-color="#101e39"/>
+      <stop offset=".65" stop-color="#0f203e" stop-opacity=".3"/><stop offset=".88" stop-color="#142446" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="beam">
+      <stop stop-color="#fff5c3" stop-opacity="0"/><stop offset="1" stop-color="#ffe4a0" stop-opacity=".75"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#fff6bb"/><stop offset=".16" stop-color="#ffbf5d" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#ffab61" stop-opacity="0"/>
+    </radialGradient>
+    <path id="star" d="M0-6 1-1 5 0 1 1 0 6-1 1-5 0-1-1Z"/>
+    <path id="fir" d="M0 0-6 17-3 16-10 29-5 27-12 40 12 40 5 27 10 29 3 16 6 17Z"/>
+  </defs>
+  <g clip-path="url(#frame)">
+    <path fill="url(#sky)" d="M0 0h1200v284H0z"/>
+    <g fill="#ffecc6">
+      <path d="M863 33a25 25 0 1 0 28 33 23 23 0 0 1-28-33Z"/>
+      <use href="#star" x="735" y="46"/><use href="#star" x="945" y="88"/><use href="#star" x="1124" y="32"/>
+      <path d="M688 71h2v2h-2zm99-47h2v2h-2zm33 52h2v2h-2zm111-33h2v2h-2zm41 14h2v2h-2zm65-36h2v2h-2zm115 62h2v2h-2zm-49-25h2v2h-2zm-340 38h2v2h-2zm-107-68h2v2h-2z"/>
+    </g>
+    <path fill="#ffc093" opacity=".33" d="m782 141 49-6 62 2 37 4zm87-14 40-3 32 2 38 1zm248-5 28-4 55-2v6zm-473 34 71-9 93 9z"/>
+    <path fill="#655c79" d="M454 202 648 151 697 164 730 159 808 188 856 176 884 181 920 158 940 162 986 140 1119 175 1200 138V230H454Z"/>
+    <path fill="#394360" d="m486 156 152 6 42 13 54 7 63 17 96-9 36-12 37 2 62-26 172-19v98H486Z"/>
+    <path fill="#1b314f" d="m401 135 159 26 52 16 36-2 57 16 57 4 46 12 70-6 45 4 60-15 58-23 159 12v46H401Z"/>
+    <path fill="#ffd299" d="M683 191h5v3h-5zm14 3h7v3h-7zm41 5h4v3h-4zm140 6h7v2h-7zm21 1h3v2h-3zm30-5h7v2h-7zm15-2h3v2h-3z"/>
+    <path fill="url(#water)" d="M0 211h1200v73H0z"/>
+    <path fill="#ffb57d" d="M764 212h191l-45 2-17 2 18 2-57 2 20 1-64 1 10-2-26-2 37-3zm74 14h66l-35 2h-48zm20 6h27l-46 3zm-40 7h65l-45 2zm22 9h43l-23 2z"/>
+    <path fill="#88baba" d="M675 215h87l-47 2zm-26 7h91l-78 3zm58 17h66l-34 2zm-90 9h113l-61 2zm168 7h109l-72 3zm124-32h89l-52 2zm-26 15h79l-42 2zm-144 32h91l-52 2zm149-8h66l-37 3z"/>
+    <!-- Ferry and wake -->
+    <path fill="#8fc2ce" d="m666 233 149-1 35 1-72 4zm89 9 60-2 23 2z"/>
+    <g fill="#0c1e39">
+      <path d="M747 221h77l16-4-10 13-9 3h-60zm15-13h56l5 13h-61zm12-10h33l7 10h-40zm-8-7h6v17h-6z"/>
+      <path stroke="#10223d" stroke-width="2" d="M797 199v-16m-6 6h11"/>
+      <path fill="#ffe4a7" d="M778 201h10v4h-10zm13 0h6v4h-6zm9 0h6l3 4h-9zm-34 11h6v4h-6zm10 0h6v4h-6zm10 0h6v4h-6zm10 0h6v4h-6zm10 0h9v4h-9z"/>
+      <path fill="#e88a69" d="m754 227 78-2-4 4h-70z"/>
+    </g>
+    <!-- Headland, keeper's cottage, and striped tower -->
+    <path fill="#142644" d="M941 216l32-11 20-23 52-12 71 3 84-26v95l-138-16z"/>
+    <g fill="#101e37">
+      <use href="#fir" transform="translate(1139 122) scale(1.65)"/><use href="#fir" transform="translate(1165 94) scale(2.4)"/>
+      <use href="#fir" transform="translate(1195 112) scale(1.8)"/><use href="#fir" transform="translate(1113 141) scale(1.1)"/>
+      <use href="#fir" x="1008" y="149"/><use href="#fir" x="997" y="163"/>
+      <path d="M1060 171h55v20h-55z"/>
+      <path fill="#dc8063" d="m1054 174 15-15h36l13 15z"/>
+      <path fill="#ffdc99" d="M1085 178h7v9h-7zm13 0h8v9h-8z"/>
+      <path fill="#f3d09d" d="M1036 93h27l13 100h-53z"/>
+      <path fill="#e16750" d="m1035 104 31 16 2 20-36-17zm-6 42 42 20 3 22-47-22z"/>
+      <path fill="#11213e" opacity=".7" d="m1049 93 14 0 13 100h-19z"/>
+      <path d="M1031 89h37v7h-37zm4-20h29v20h-29zm-6 0 19-16v-8h3v8l19 16zm8 47h4v8h-4zm-5 39h5v9h-5zm6 38v-11a5 5 0 0 1 10 0v11z"/>
+      <path fill="#fff1b1" d="M1039 73h21v15h-21z"/>
+    </g>
+    <path fill="url(#beam)" d="M1049 76 571 96v103l478-114Z"/>
+    <circle cx="1049" cy="80" r="52" fill="url(#glow)"/>
+    <circle cx="1049" cy="80" r="7" fill="#ffffdd"/>
+    <path fill="#101d36" d="m921 229 32-6 11-11 25-2 27-22 68 2 37-12 79-3v109h-84l-35-16-39-5-25-18-39-8z"/>
+    <path fill="#263859" d="m963 217 50-23 30 1-43 6-11 12zm45 10 38-20 66-6-53 11-20 16zm56 14 35-7 32 1-29 5z"/>
+    <path fill="#0a162b" d="m918 284 47-16 40 3 66-15 50 1 79-39v66z"/>
+    <path fill="url(#haze)" d="M0 0h1200v284H0z"/>
+    <!-- Wordmark -->
+    <g fill="#ffce91">
+      <use href="#star" transform="translate(71 77) scale(1.55)"/>
+      <path d="M90 76h94v2H90z"/>
+      <circle cx="195" cy="77" r="2"/>
+    </g>
+    <text x="58" y="165" font-family="Georgia, 'Liberation Serif', serif" font-size="73" textLength="644" lengthAdjust="spacingAndGlyphs" fill="#fff5df">MORS <tspan font-style="italic" font-size="54" fill="#ffcf95">for</tspan> SillyTavern</text>
+    <text x="64" y="214" font-family="'DejaVu Sans', Arial, sans-serif" font-weight="bold" font-size="16" letter-spacing="3.1" fill="#a4d5df">PRESETS  ·  LOREBOOKS  ·  STATE  ·  TRACE</text>
+  </g>
+</svg>
