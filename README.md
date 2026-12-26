@@ -256,12 +256,12 @@ The extension stores reports in `extra.mors_st.traces` and the matching swipe. L
 
 ## Development
 
-Version 0.12.2 bundles [mors-js](https://github.com/MORS-RP/mors-js) 0.2.2 and Logic 0.3.0. It supports [MORS Round 6](https://github.com/MORS-RP/mors/tree/da3ce215db1fb7f4da3f2767f652e4effc2582f8) with Preset 0.1 revision 17, Lore 0.1 revision 10 and 0.2, State 0.1 (S2) and Trace 0.3. See the [MORS documentation](https://docs.mors-rp.org) or [check a file](https://docs.mors-rp.org/check/).
+Version 0.12.3 bundles [mors-js](https://github.com/MORS-RP/mors-js) 0.2.3 and Logic 0.3.0. It supports [MORS Round 6](https://github.com/MORS-RP/mors/tree/15815de9214b420bed27e72afbb7fdf13e8b1c77) with Preset 0.1 revision 17, Lore 0.1 revision 10 and 0.2, State 0.1 (S2) and Trace 0.3. See the [MORS documentation](https://docs.mors-rp.org) or [check a file](https://docs.mors-rp.org/check/).
 
 <details>
 <summary>Run the tests, rebuild the engine or package the extension</summary>
 
-The release includes the runtime and examples. The source project also includes tests and packaging scripts. Use Node.js 24 to run the tests. The bundled engine is ready to use. To rebuild it, use a built checkout of [mors-js at the pinned revision](https://github.com/MORS-RP/mors-js/tree/f879600adb7c4ddc40e79051014c2bf4000f2c90) for the vendor step.
+The release includes the runtime and examples. The source project also includes tests and packaging scripts. Use Node.js 24 to run the tests. The bundled engine is ready to use. To rebuild it, use a built checkout of [mors-js at the pinned revision](https://github.com/MORS-RP/mors-js/tree/cfe5da967ccc013ba056032be9539423f5820a02) for the vendor step.
 
 ```sh
 npm run vendor -- ../mors-js

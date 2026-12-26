@@ -55,6 +55,22 @@ test('filters untrusted chat references and never opens an arbitrary URL', async
     assert.equal(selection().enabled, false);
 });
 
+test('card fields trim while persona and depth text keep their whitespace in the host prompt', async () => {
+    const custom = 'mors-' + '5'.repeat(32);
+    source.set(custom, JSON.stringify({ ...JSON.parse(p), blocks: [
+        { id: 'fields', content: '[{{card.description}}|{{persona.description}}]' },
+        { id: 'history', source: { from: 'history' } },
+    ] }));
+    ctx.getCharacterCardFields = () => ({
+        description: '  {{char}}  ', persona: '  {{user}}  ', charDepthPrompt: '\t{{char}}!  ',
+    });
+    const plan = await prepare(ctx, { ...selection(), preset: custom, books: [] });
+    try {
+        assert.equal(plan.messages[0].content, '[Лира|  Лев  ]');
+        assert(plan.messages.some(m => m.content === '\tЛира!  '));
+    } finally { plan.preset.free(); }
+});
+
 test('a preview resolves cards, choices, manual entries and activated lore without mutating the chat', async () => {
     ctx.chatMetadata[KEY].options = { [preset]: { style: 'detail', weather: false } };
     const before = JSON.stringify(ctx.chat);
@@ -788,7 +804,7 @@ test('Lore 0.2 conditions, effects, namespace snapshots and captures follow the 
     const later = await recordedReply('Stay.');
     assert.deepEqual(later.activated, []);
     const trace = await unpackTrace(later.traces[0].trace);
-    assert.equal(trace.producer.version, '0.2.2');
+    assert.equal(trace.producer.version, '0.2.3');
     assert(trace.producer.records.includes('lore'));
     assert.equal(trace.extensions, undefined);
     assert.equal(trace.turns[0].entries[0].stopped_at, 'eligibility');
