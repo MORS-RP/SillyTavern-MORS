@@ -6,7 +6,7 @@ import { configure, describe, inspectDocument, selection, setManual, fileName, K
 import { readState, saveVariable } from '../state.js';
 import { packTrace, unpackTrace, traceSettings } from '../trace.js';
 import { recordedState } from '../trace-viewer.js';
-import { applyPrompt, applySampling, historyOf, withLore, prepare, acceptReply, processStored, reprocessLast } from '../bridge.js';
+import { applyPrompt, applySampling, historyOf, withLore, prepare, acceptReply, acceptAlternatives, processStored, refreshReasoning, reprocessLast } from '../bridge.js';
 import { menuName, showChatPreset, syncPresets, unlinkPreset } from '../presets.js';
 import { activate, loadLorebooks, init } from '../vendor/engine/index.js';
 
@@ -775,4 +775,42 @@ test('Lore 0.2 conditions, effects, namespace snapshots and captures follow the 
     assert.equal(trace.extensions['mors-rp.lore02'].stops[0].reason, 'state_condition');
     ctx.chat.splice(1);
     assert.equal((await readState()).namespaces.harbor.visited, false);
+});
+
+test('display cards stay out of history and track reasoning on each swipe, edit, reprocess and deletion', async () => {
+    const id = 'mors-' + 'e'.repeat(32);
+    source.set(id, await readFile('examples/display.preset.mors.json', 'utf8'));
+    ctx.extensionSettings[KEY].files.push({ kind: 'preset', id });
+    ctx.chatMetadata[KEY] = { enabled: true, books: [], preset: id };
+    const settings = selection();
+    const plan = await prepare(ctx, settings);
+    const m = { name: 'Guide', mes: 'Reply', extra: { reasoning: 'Note' }, swipe_id: 0,
+        swipes: ['Reply', 'Alternate'], swipe_info: [{}, { extra: { reasoning: 'Other' } }] };
+    ctx.chat.push(m);
+    let renders = 0;
+    ctx.streamingProcessor = {};
+    ctx.updateMessageBlock = () => renders++;
+    const job = { plan, settings, prefix: '', reasoningPrefix: '' };
+    try {
+        await acceptReply(job, 1);
+        assert.equal(renders, 1);
+        assert.match(m.extra[KEY].display, /<p>Reply<\/p>/);
+        assert.match(m.extra[KEY].reasoningDisplay, /<p>Note<\/p>/);
+        assert.equal(historyOf(ctx.chat, id)[1].content, 'Reply');
+        assert.equal(historyOf(ctx.chat, id)[1].reasoning, 'Note');
+        assert(await acceptAlternatives(job, m, 1, 1));
+        assert.match(m.swipe_info[1].extra[KEY].reasoningDisplay, /<p>Other<\/p>/);
+        m.extra.reasoning = 'Edited';
+        await refreshReasoning(1);
+        assert.match(m.extra[KEY].reasoningDisplay, /<p>Edited<\/p>/);
+        assert.equal(m.swipe_info[0].extra[KEY].reasoningDisplay, m.extra[KEY].reasoningDisplay);
+        await reprocessLast(settings);
+        assert.match(m.extra[KEY].display, /<p>Reply<\/p>/);
+        assert.match(m.extra[KEY].reasoningDisplay, /<p>Edited<\/p>/);
+        m.extra.reasoning = '';
+        await refreshReasoning(1);
+        assert.equal(m.extra[KEY].reasoningDisplay, undefined);
+        assert.equal(m.swipe_info[0].extra[KEY].reasoningDisplay, undefined);
+        assert.match(m.swipe_info[1].extra[KEY].reasoningDisplay, /<p>Other<\/p>/);
+    } finally { plan.preset.free(); }
 });

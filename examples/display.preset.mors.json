@@ -1,0 +1,23 @@
+{
+  "format": "mors.preset",
+  "version": "0.1",
+  "id": "org.mors-rp.st.display",
+  "name": "Ember Card",
+  "license": "CC0-1.0",
+  "blocks": [
+    { "id": "main", "content": "Reply as {{ char }}. Describe the scene in a few sentences." },
+    { "id": "before", "source": { "from": "lore", "anchor": "before_character" } },
+    { "id": "character", "source": { "from": "card.description" } },
+    { "id": "after", "source": { "from": "lore", "anchor": "after_character" } },
+    { "id": "history", "source": { "from": "history" } }
+  ],
+  "transforms": [
+    {
+      "id": "ember",
+      "inputs": ["assistant", "reasoning"],
+      "effects": ["display"],
+      "find": "^[\\s\\S]+$",
+      "replace": "<style>.ember > .title { color: #c9a; font-weight: bold; } @keyframes glow { from { opacity: .4 } to { opacity: 1 } }</style><div class=\"ember\" style=\"border: 1px solid #c9a; border-radius: 8px; padding: 12px\"><span class=\"title\" aria-hidden=\"true\">✦ Ember</span> <svg viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" role=\"img\" aria-label=\"flame\"><defs><linearGradient id=\"ember-flame\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#fa0\"/><stop offset=\"1\" stop-color=\"#f40\" stop-opacity=\".6\"/></linearGradient></defs><path d=\"M12 2 C8 8 16 10 12 22 C2 18 2 10 12 2Z\" fill=\"url(#ember-flame)\" stroke=\"#000\" stroke-width=\"1\"/></svg><p>{{match}}</p><details open><summary>Notes</summary><ol start=\"2\"><li><b>one</b></li></ol></details></div>"
+    }
+  ]
+}

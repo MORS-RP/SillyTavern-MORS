@@ -23,6 +23,7 @@ page.on('console', msg => {
 const requests = [];
 let answer = 'Фонарь горит. [ПОГОДА: дождь]';
 let alternatives = [];
+let reasoning;
 await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
@@ -34,7 +35,7 @@ await page.route('**/*', async route => {
                 'data: ' + JSON.stringify({ choices: [{ index, delta: { content } }] }) + '\n\n');
             return route.fulfill({ contentType: 'text/event-stream', body: chunks.join('') + 'data: [DONE]\n\n' });
         }
-        const choices = [answer, ...alternatives].map((content, index) => ({ index, message: { role: 'assistant', content }, text: content }));
+        const choices = [answer, ...alternatives].map((content, index) => ({ index, message: { role: 'assistant', content, reasoning_content: reasoning }, text: content }));
         return route.fulfill({ json: { choices } });
     }
     return route.continue();
@@ -836,7 +837,8 @@ async function checkManual() {
 }
 
 try {
-    if (process.env.MORS_TEST_EDIT) await checkTraceEditor();
+    if (process.env.MORS_TEST_DISPLAY) await checkDisplay();
+    else if (process.env.MORS_TEST_EDIT) await checkTraceEditor();
     else if (process.env.MORS_TEST_TRACE) await checkTrace();
     else if (process.env.MORS_TEST_STATE) await checkState();
     else if (process.env.MORS_TEST_MANUAL) await checkManual();
@@ -1321,4 +1323,89 @@ async function checkTraceEditor() {
     assert.equal(await editor.locator('[data-variable]').count(), 0);
     await close();
     console.log('Live values in the next prompt, mobile, reset, older trace, reload and wrong-preset guard passed');
+}
+
+async function checkDisplay() {
+    await open();
+    const card = JSON.parse(await readFile('examples/display.preset.mors.json', 'utf8'));
+    // Keep the published sample free of URLs. Only this test attempts an external reference.
+    card.transforms[0].replace = card.transforms[0].replace.replace('color: #c9a;', 'color: #c9a; background-image: url(https://media.invalid/example.png);');
+    await page.setInputFiles('#mors_file', { name: 'display.preset.mors.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(card)) });
+    await page.waitForFunction(() => document.querySelector('#mors_preset').value);
+    await page.check('#mors_enabled');
+    await waitSelected('MORS · Ember Card');
+    await page.click('#extensions-settings-button .drawer-toggle');
+    await page.evaluate(() => {
+        const ctx = SillyTavern.getContext();
+        ctx.powerUserSettings.forbid_external_media = true;
+        Object.assign(ctx.chatCompletionSettings, { show_thoughts: true, chat_completion_source: 'deepseek' });
+    });
+    answer = 'The lighthouse glows.';
+    reasoning = 'Check the beacon.';
+    const result = await send('What do you see?');
+    assert.equal(result.text, answer);
+    assert(result.state.display.includes('https://media.invalid'));
+    assert(result.state.reasoningDisplay?.includes(reasoning), JSON.stringify(result.state).slice(0, 900));
+    const message = page.locator('#chat .last_mes');
+    const cardBody = message.locator('.mes_text .custom-ember');
+    await cardBody.waitFor();
+    await message.locator('.mes_reasoning_header').click();
+    await message.locator('.mes_reasoning .custom-ember').waitFor();
+    if (process.env.MORS_SCREENSHOT) {
+        await message.scrollIntoViewIfNeeded();
+        await message.screenshot({ path: process.env.MORS_SCREENSHOT + '.png' });
+    }
+    for (const [part, text] of [['.mes_text', answer], ['.mes_reasoning', reasoning]]) {
+        const section = message.locator(part);
+        assert.equal(await section.locator('.custom-ember > p').textContent(), text);
+        assert.equal(await section.locator('.custom-ember').evaluate(el => getComputedStyle(el).borderTopWidth), '1px');
+        assert.equal(await section.locator('svg linearGradient stop').count(), 2);
+        assert.match(await section.locator('svg path').evaluate(el => getComputedStyle(el).fill), /#ember-flame/);
+        const css = await section.locator('style').textContent();
+        assert.match(css, /\.mes_text \.custom-ember > \.custom-title/);
+        assert.match(css, /@keyframes glow/);
+        assert.doesNotMatch(css, /media\.invalid/);
+    }
+    const color = await cardBody.locator('.custom-title').evaluate(el => getComputedStyle(el).color);
+    assert.equal(color, 'rgb(204, 153, 170)');
+    const outside = await cardBody.evaluate(el => {
+        const copy = el.cloneNode(true);
+        document.body.append(copy);
+        const color = getComputedStyle(copy.querySelector('.custom-title')).color;
+        copy.remove();
+        return color;
+    });
+    assert.notEqual(outside, color);
+    const notes = cardBody.locator('details');
+    assert(await notes.evaluate(el => el.open));
+    await notes.locator('summary').click();
+    assert(!(await notes.evaluate(el => el.open)));
+    await notes.locator('summary').click();
+    assert(await notes.evaluate(el => el.open));
+    console.log('Styled reply, reasoning, details, SVG gradient, scoped selectors and media policy passed');
+
+    await page.evaluate(async () => {
+        const ctx = SillyTavern.getContext();
+        const index = ctx.chat.length - 1;
+        ctx.chat[index].extra.reasoning = 'Edited note.';
+        await ctx.eventSource.emit(ctx.eventTypes.MESSAGE_REASONING_EDITED, index);
+    });
+    assert.equal(await message.locator('.mes_reasoning .custom-ember > p').textContent(), 'Edited note.');
+    assert.equal(await message.locator('.mes_text .custom-ember > p').textContent(), answer);
+
+    // Observe the existing preset-script pipeline, without changing how it runs.
+    const rewrapped = await page.evaluate(async () => {
+        const ctx = SillyTavern.getContext();
+        const regex = await import('/scripts/extensions/regex/engine.js');
+        const scripts = [{ id: 'ember-wrapper', scriptName: 'Ember duplicate', findRegex: '/^([\\s\\S]+)$/',
+            replaceString: '<section class="duplicate">$1</section>', placement: [regex.regex_placement.AI_OUTPUT],
+            disabled: false, markdownOnly: true, promptOnly: false, trimStrings: [], substituteRegex: 0 }];
+        await ctx.getPresetManager().writePresetExtensionField({ path: 'regex_scripts', value: scripts });
+        regex.allowPresetScripts(regex.getCurrentPresetAPI(), regex.getCurrentPresetName());
+        const m = ctx.chat.at(-1);
+        ctx.updateMessageBlock(ctx.chat.length - 1, m);
+        return Boolean(document.querySelector('#chat .last_mes .mes_text .custom-duplicate .custom-ember'));
+    });
+    assert(rewrapped);
+    console.log('Native preset regex processed the MORS display again');
 }

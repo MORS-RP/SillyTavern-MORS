@@ -2,7 +2,7 @@
 
 Import MORS presets and lorebooks into SillyTavern, edit them in **Prompt Manager** and **World Info**, and export your changes as MORS files. Open **Trace** on a reply to see which blocks ran, which lore entries matched and how the preset's variables changed.
 
-Requires **SillyTavern 1.20.1 or later**. Supports Chat Completion, Text Completion and optional RedBird Toolbox integration. Version 0.12.0 bundles [mors-js](https://github.com/MORS-RP/mors-js) 0.2.0 and Logic 0.3.0. It reads MORS Preset 0.1, Lore 0.1 and 0.2, and Trace 0.3.
+Requires **SillyTavern 1.20.1 or later**. Supports Chat Completion, Text Completion and optional RedBird Toolbox integration. Version 0.12.1 bundles [mors-js](https://github.com/MORS-RP/mors-js) 0.2.1 and Logic 0.3.0. It reads MORS Preset 0.1, Lore 0.1 and 0.2, and Trace 0.3.
 
 ## Install or update
 
@@ -78,6 +78,14 @@ User messages have processing events. With a native preset and MORS lorebooks yo
 
 The extension stores reports in `extra.mors_st.traces` and the matching swipe. Large records use gzip when available. Each record is limited to 32 MiB before compression. If a trace cannot be recorded, the reply and normal MORS state are still saved.
 
+## Styled replies and reasoning
+
+Try [Ember Card](examples/display.preset.mors.json). Import it, enable MORS in the chat and generate a reply. You should see a bordered card with a gradient flame and a **Notes** disclosure. If the provider returns visible reasoning, its own card appears in the reasoning panel. The sample uses a single display transform and needs no external resources.
+
+Engine 0.2.1 filters display markup before passing it to SillyTavern. It supports inline styles, style blocks, details, tables and inline SVG. SillyTavern applies its own Markdown and HTML policies. **Forbid external media** can block external CSS resources. SillyTavern scopes stylesheet selectors to message bodies (`.mes_text`), which share that scope. Give classes distinctive names and use inline styling for reasoning. An enabled native preset regex can apply a converted rule again after MORS.
+
+Only new or refreshed display results use the new renderer. Updating preserves saved messages and traces. Like the reply display, formatted reasoning can be cached in the message and its swipe even when Trace text is off. Check exported chats before sharing. MORS uses the stored text for history.
+
 ## Presets and Prompt Manager
 
 The native **Presets** import button accepts `.mors.json`, `.mors` and `.preset`. Choose **MORS · Night Harbor** or use `/preset MORS · Night Harbor`. Selecting a MORS preset enables it for the open chat. Each API has its own menu. Entries link to your profile library and require the extension. Name collisions get numbered. Deleting an entry from Presets removes the link for that API. Reimport the file to restore it.
@@ -126,13 +134,14 @@ MORS trims history and examples according to the preset without deleting message
 
 ## Development
 
-The release includes the runtime and examples. The source project also includes tests and packaging scripts. Use Node.js 24 to run the tests. The bundled engine is ready to use. To rebuild it, use a built checkout of [mors-js at the pinned revision](https://github.com/MORS-RP/mors-js/tree/9051734c86151ad964a8b0263390a9c996ba1d5e) for the vendor step.
+The release includes the runtime and examples. The source project also includes tests and packaging scripts. Use Node.js 24 to run the tests. The bundled engine is ready to use. To rebuild it, use a built checkout of [mors-js at the pinned revision](https://github.com/MORS-RP/mors-js/tree/86a5e1634b7b259a3f2f4772e80a235a3ac7410c) for the vendor step.
 
 ```sh
 npm run vendor -- ../mors-js
 npm test
 npm run test:browser -- /path/to/SillyTavern
 MORS_TEST_EDIT=1 npm run test:browser -- /path/to/SillyTavern
+MORS_TEST_DISPLAY=1 npm run test:browser -- /path/to/SillyTavern
 npm run pack:extension
 ```
 

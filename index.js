@@ -1,6 +1,6 @@
 import { connectExports } from './exports.js';
 import { context, KEY, library, removeFile, selection } from './library.js';
-import { acceptAlternatives, acceptReply, applyPrompt, applySampling, prepare, processStored } from './bridge.js';
+import { acceptAlternatives, acceptReply, applyPrompt, applySampling, prepare, processStored, refreshReasoning } from './bridge.js';
 import { mount, report, summarize } from './panel.js';
 import { renderManualControls } from './manual.js';
 import { unlinkPreset } from './presets.js';
@@ -127,15 +127,18 @@ async function finishSwipes() {
 }
 
 function display(text, { messageId, isReasoning }) {
-    if (!enabled || isReasoning || messageId < 0) return text;
+    if (!enabled || messageId < 0) return text;
     const ctx = context();
     const active = ctx.chatMetadata?.[KEY];
     const message = ctx.chat[messageId];
     const data = message?.extra?.[KEY];
-    if (active?.enabled && active.preset && data?.preset === active.preset && message.mes === text) {
-        return data.display ?? text;
+    if (!active?.enabled || !active.preset || data?.preset !== active.preset) return text;
+    if (isReasoning) {
+        const stored = message.extra.reasoning;
+        const source = ctx.powerUserSettings.trim_spaces ? stored?.trim() : stored;
+        return text === source ? data.reasoningDisplay ?? text : text;
     }
-    return text;
+    return message.mes === text ? data.display ?? text : text;
 }
 
 /** SillyTavern extension activation hook. */
@@ -174,6 +177,9 @@ export function onActivate() {
     });
     eventSource.on(eventTypes.MESSAGE_SENT, id => enabled && processStored(id, false).catch(report));
     eventSource.on(eventTypes.MESSAGE_EDITED, id => enabled && processStored(id, true).catch(report));
+    for (const event of [eventTypes.MESSAGE_REASONING_EDITED, eventTypes.MESSAGE_REASONING_DELETED]) {
+        if (event) eventSource.on(event, id => enabled && refreshReasoning(id).catch(report));
+    }
     messageFormatter?.addHook(display, { stage: messageFormatter.stage.BEFORE_REGEX });
     connectTrace(() => enabled, report);
 }

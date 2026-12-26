@@ -1,4 +1,4 @@
-import { assemble, activate, commit, processMessage, reprocess } from './vendor/engine/index.js';
+import { assemble, activate, commit, displayMessage, processMessage, reprocess } from './vendor/engine/index.js';
 import { withWorlds } from './worlds.js';
 import { KEY, context, openBooks, openPreset, selection } from './library.js';
 import { historyOf, stateInput, syncActive } from './state.js';
@@ -282,8 +282,11 @@ function keepOtherState(data, previous) {
 function replyRecord(job, done) {
     const data = { activated: job.plan.activated, preset: job.settings.preset, commit: done.commit };
     if (done.raw !== done.stored) data.raw = done.raw;
-    if (done.display !== done.stored && job.plan.preset.transforms.some(t => t.effects.includes('display'))) {
-        data.display = done.display;
+    if (job.plan.preset.transforms.some(t => t.effects.includes('display'))) {
+        if (done.display !== done.stored) data.display = done.display;
+        if (done.reasoning && done.reasoning.display !== done.reasoning.stored) {
+            data.reasoningDisplay = done.reasoning.display;
+        }
     }
     return data;
 }
@@ -311,6 +314,7 @@ export async function acceptAlternatives(job, message, index, start) {
         if (message.swipe_id === swipe) {
             message.mes = done.stored;
             (message.extra ??= {})[KEY] = structuredClone(extra[KEY]);
+            if (done.reasoning?.stored != null) message.extra.reasoning = done.reasoning.stored;
             ctx.updateMessageBlock(index, message);
         }
         changed = true;
@@ -326,6 +330,7 @@ export async function acceptReply(job, index) {
     const { plan } = job;
     let data = { activated: plan.activated };
     const original = message.mes;
+    const originalReasoning = message.extra?.reasoning;
     const swipe = message.swipe_id;
     if (plan.turn) {
         if (!original.startsWith(job.prefix)) throw Error('The continued message changed during generation.');
@@ -345,8 +350,40 @@ export async function acceptReply(job, index) {
     (message.extra ??= {})[KEY] = data;
     syncActive(message);
     // Non-streaming inserts the DOM node after this event. Streaming already rendered it.
-    if (ctx.streamingProcessor && (message.mes !== original || data.display != null)) ctx.updateMessageBlock(index, message);
+    if (ctx.streamingProcessor && (message.mes !== original || data.display != null
+        || data.reasoningDisplay != null || message.extra?.reasoning !== originalReasoning)) {
+        ctx.updateMessageBlock(index, message);
+    }
     return message;
+}
+
+// Reasoning is edited separately in ST. Never replay captures or stored transforms here.
+export async function refreshReasoning(index) {
+    const ctx = context();
+    const m = ctx.chat[index];
+    const data = m?.extra?.[KEY];
+    if (!data?.preset) return;
+    const settings = withWorlds(selection(ctx), ctx);
+    const reasoning = m.extra.reasoning;
+    const hadDisplay = data.reasoningDisplay != null;
+    delete data.reasoningDisplay;
+    if (settings.enabled && !settings.missing && settings.preset === data.preset && reasoning) {
+        const input = hostInput(ctx, settings);
+        input.books = await openBooks(settings.books);
+        const preset = await openPreset(settings.preset, settings.options[settings.preset]);
+        try {
+            if (preset.transforms.some(t => t.effects.includes('display') && t.inputs.includes('reasoning'))) {
+                const shown = await displayMessage({ ...input, ...stateInput(ctx, settings.preset, preset), preset }, 'm' + index);
+                if (context().chat[index]?.extra?.[KEY] !== data || m.extra.reasoning !== reasoning) return;
+                if (shown.reasoning !== reasoning) data.reasoningDisplay = shown.reasoning;
+            }
+        } finally { preset.free(); }
+    }
+    if (context().chat[index]?.extra?.[KEY] !== data || m.extra.reasoning !== reasoning) return;
+    if (!hadDisplay && data.reasoningDisplay == null) return;
+    syncActive(m, false);
+    ctx.updateMessageBlock(index, m, { rerenderMessage: false });
+    await ctx.saveChat();
 }
 
 /** Run MORS stored transforms on user sends and edits. Edits keep the existing commit.
@@ -416,9 +453,18 @@ export async function reprocessLast(settings, target) {
             const extra = message.extra ??= {};
             const data = { preset: settings.preset, activated: input.history[index].activated, commit: result.commit };
             keepOtherState(data, extra[KEY]);
+            if (preset.transforms.some(t => t.effects.includes('display'))) {
+                input.history[index].commit = result.commit;
+                const shown = await displayMessage({ ...input, ...stateInput(ctx, settings.preset, preset), preset }, 'm' + index);
+                if (context().chat[index] !== message || message.mes !== input.history[index].content
+                    || message.swipe_id !== swipe || selection().preset !== settings.preset) return;
+                if (shown.display !== message.mes) data.display = shown.display;
+                if (shown.reasoning != null && shown.reasoning !== extra.reasoning) data.reasoningDisplay = shown.reasoning;
+            }
             recordAction(message, data, result.event, settings.preset);
             extra[KEY] = data;
             syncActive(message, false);
+            ctx.updateMessageBlock?.(index, message);
             await ctx.saveChat();
         }
         return result.diagnostics;
