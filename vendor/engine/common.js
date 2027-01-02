@@ -39,7 +39,7 @@ export function diag(code, id, path, data, pos) {
         'state.namespace_conflict',
     ].includes(code)
         ? 'error'
-        : ['source.unknown_channel', 'state.locked', 'state.migrate'].includes(code)
+        : ['source.unknown_channel', 'state.locked', 'state.name', 'state.migrate'].includes(code)
             ? 'info'
             : 'warning';
     return {

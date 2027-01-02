@@ -146,7 +146,9 @@ export function loadPreset(input) {
         const errors = [...p.diagnostics, ...accessErrors(p, doc)];
         if (errors.length)
             item.invalid = true;
-        if (p.state)
+        // Preset §13: a call of `state_locked` or `state_unlocked_keys` reads state and is a use.
+        if (p.state ||
+            p.access.some((a) => 'call' in a && ['state_locked', 'state_unlocked_keys'].includes(a.call)))
             profiles.add('state');
         if (p.logic)
             profiles.add('logic');
@@ -226,6 +228,11 @@ export function loadPreset(input) {
         let pattern = item.pattern, check = true;
         if (capture) {
             staticOps(doc, item, 'ops', diagnostics, unbounded);
+            // State §3.5, §6.1: `on_edit` belongs to a capture whose `strip` is false.
+            if ('on_edit' in item && item.strip !== false) {
+                invalid('on_edit', item.path + '/on_edit', item.id);
+                item.invalid = true;
+            }
         }
         else {
             item.replace ??= '';

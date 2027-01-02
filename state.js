@@ -112,8 +112,45 @@ export function checkStateTarget(view) {
     if (context().isGenerating?.()) throw Error('Wait for generation to finish.');
 }
 
-/** Only an explicit user edit may write a profile value. A reset removes its override. */
-export async function saveVariable(view, scope, name, value, reset = false) {
+/** MORS State §10.2: a manual commit of scope `message` holds for every swipe of its message.
+ * ST keeps one `extra` per swipe, so each swipe carries a copy of those commits.
+ * @param {object} message
+ * @param {number} [except] A swipe to skip, such as a fresh one.
+ * @returns {Record<string, object[]>} The commits of scope `message`, by library preset ID.
+ */
+export function messageBatches(message, except) {
+    const out = {};
+    const seen = {};
+    const extras = message.swipe_info?.length ? message.swipe_info.map(info => info?.extra) : [message.extra];
+    for (const [i, extra] of extras.entries()) {
+        if (i === except) continue;
+        for (const [id, value] of Object.entries(extra?.[KEY]?.manual ?? {})) {
+            for (const batch of manualBatches(value) ?? []) {
+                if (batch.scope !== 'message') continue;
+                const key = JSON.stringify(batch);
+                if ((seen[id] ??= new Set()).has(key)) continue;
+                seen[id].add(key);
+                (out[id] ??= []).push(structuredClone(batch));
+            }
+        }
+    }
+    return out;
+}
+
+/** A freshly generated swipe starts with its message's commits of scope `message`. */
+export function carryMessageBatches(data, message, swipe) {
+    const batches = messageBatches(message, swipe);
+    if (!Object.keys(batches).length) return;
+    data.manual = { ...data.manual };
+    for (const [id, list] of Object.entries(batches)) {
+        data.manual[id] = [...list, ...(manualBatches(data.manual[id]) ?? []).filter(b => b.scope !== 'message')];
+    }
+}
+
+/** Only an explicit user edit may write a profile value. A reset removes its override.
+ * @param {'message'|'swipe'} [manualScope] MORS State §10.2. `message`, the default, holds on every swipe.
+ */
+export async function saveVariable(view, scope, name, value, reset = false, manualScope = 'message') {
     checkStateTarget(view);
     const id = view.id;
     const preset = await openPreset(id);
@@ -136,7 +173,9 @@ export async function saveVariable(view, scope, name, value, reset = false) {
         }
         const { tail, length, swipe } = view;
         const op = { op: 'set', var: 'chat.' + name, value };
-        const { manual: batch, event } = manual(preset, { chat: view.chat, picks: view.picks }, [op], tail ? 'm' + (length - 1) : null, swipe);
+        const batchScope = tail ? (manualScope === 'swipe' ? 'swipe' : 'message') : undefined;
+        const { manual: batch, event } = manual(preset, { chat: view.chat, picks: view.picks }, [op],
+            tail ? 'm' + (length - 1) : null, swipe, batchScope);
         if (tail) {
             const extra = tail.extra ??= {};
             const data = extra[KEY] ??= {};
@@ -144,6 +183,13 @@ export async function saveVariable(view, scope, name, value, reset = false) {
             recordAction(tail, data, event, id);
             // Editing state must not replace the original greeting's ST macros.
             syncActive(tail, false);
+            if (batch.scope === 'message') {
+                for (const [i, info] of (tail.swipe_info ?? []).entries()) {
+                    if (!info || i === (tail.swipe_id ?? 0)) continue;
+                    const other = (info.extra ??= {})[KEY] ??= {};
+                    other.manual = { ...other.manual, [id]: [...(manualBatches(other.manual?.[id]) ?? []), structuredClone(batch)] };
+                }
+            }
         } else {
             const metadata = ctx.chatMetadata[KEY];
             metadata.start = { ...metadata.start, [id]: [...(manualBatches(metadata.start?.[id]) ?? []), batch] };

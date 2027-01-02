@@ -240,10 +240,7 @@ export function allowed(r, writer, ns, name) {
     return (w.includes(writer) ||
         (w.includes(writer.startsWith('agent:') ? 'agents' : 'lore') && writer !== 'preset'));
 }
-export function pathInfo(r, path) {
-    const a = target(path), decl = r?.owners.get(a.ns)?.vars.get(a.name);
-    let t = decl ?? {}, suffix = a.suffix;
-    const keys = [];
+function segmentsOf(suffix, each) {
     while (suffix) {
         const m = /^(?:\.([a-zA-Z0-9_]{1,64})|\[("(?:[^"\\]|\\.)*")\])/.exec(suffix);
         if (!m)
@@ -251,12 +248,96 @@ export function pathInfo(r, path) {
         const raw = m[1] ?? JSON.parse(m[2]);
         if (!raw)
             fail('path');
+        each(raw);
+        suffix = suffix.slice(m[0].length);
+    }
+}
+// `types[i]` is the type of the map that holds `keys[i]` (the type at the path before it).
+export function pathInfo(r, path) {
+    const a = target(path), decl = r?.owners.get(a.ns)?.vars.get(a.name);
+    let t = decl ?? {};
+    const keys = [], types = [];
+    segmentsOf(a.suffix, (raw) => {
         const k = canonical(t, raw);
         keys.push(k);
-        suffix = suffix.slice(m[0].length);
+        types.push(t);
         t = child(t, k);
+    });
+    return { ...a, decl, t, keys, types };
+}
+// A lock path (State §10.4, §12.1): the variable, then each key segment normalised, in bracket form.
+export const lockPath = (path, keys) => path + keys.map((k) => '[' + JSON.stringify(k) + ']').join('');
+// Stored lock paths are already normalised, so their segments are read as written.
+export function parseLock(lock) {
+    const a = target(lock), keys = [];
+    segmentsOf(a.suffix, (raw) => keys.push(raw));
+    return { ...a, keys };
+}
+function lookup(v, keys) {
+    for (const k of keys) {
+        if (!object(v) || !Object.hasOwn(v, k))
+            return { has: false };
+        v = v[k];
     }
-    return { ...a, decl, t, keys };
+    return { has: true, value: v };
+}
+const prefix = (a, b) => a.length <= b.length && a.every((k, i) => k === b[i]);
+// State §3.7: whether a variable, or a key path under it, is held by a lock path.
+export function isLocked(s, path, keys = []) {
+    return !!s.locked?.some((l) => {
+        const lock = parseLock(l);
+        return lock.path === path && prefix(lock.keys, keys);
+    });
+}
+// State §3.7: `state_locked(path, key…)` and `state_unlocked_keys(path, key…)`. `path` names a
+// declared variable; the keys are normalised as §5.2 step 1 does. `undefined` is a type error.
+export function lockQuery(r, s, fn, path, raw) {
+    const a = target(path), decl = r.owners.get(a.ns)?.vars.get(a.name);
+    if (!decl || a.suffix)
+        return null;
+    let t = decl;
+    const keys = [];
+    for (const k of raw) {
+        if (typeof k !== 'string' || (t.type && !['map', 'any'].includes(t.type)))
+            return undefined;
+        keys.push(canonical(t, k));
+        t = child(t, keys.at(-1));
+    }
+    if (fn === 'state_locked')
+        return isLocked(s, a.path, keys);
+    if (isLocked(s, a.path, keys))
+        return [];
+    const m = lookup(own(group(s, a.ns), a.name) ?? null, keys).value;
+    if (!object(m))
+        return [];
+    const locks = new Set(s.locked);
+    return Object.keys(m)
+        .sort()
+        .filter((k) => !locks.has(lockPath(a.path, [...keys, k])));
+}
+const space = (s, i) => i > 0 && i < s.length && /\s/.test(s[i]);
+// State §5.5: a key of a map with `names`, for the story's writers only.
+function resolveName(t, m, k, report) {
+    if (Object.hasOwn(m, k))
+        return k;
+    const n = t.names?.nicknames;
+    let found = !n
+        ? []
+        : Object.keys(m).filter((key) => object(m[key]) &&
+            Array.isArray(m[key][n]) &&
+            m[key][n].some((x) => typeof x === 'string' && canonical(t, x) === k));
+    let by = 'nickname';
+    if (!found.length) {
+        by = 'prefix';
+        found = Object.keys(m).filter((key) => (key.startsWith(k) && space(key, k.length)) || (k.startsWith(key) && space(k, key.length)));
+    }
+    if (found.length === 1) {
+        report({ key: k, by, to: found[0] });
+        return found[0];
+    }
+    if (found.length > 1)
+        report({ key: k, by: 'ambiguous', candidates: found.sort() });
+    return k;
 }
 export function resolve(r, src, hit) {
     const { as, ...o } = src;
@@ -336,7 +417,8 @@ export function resolve(r, src, hit) {
 }
 // Only publish the new whole variable once all path, lock and constraint checks succeed.
 export function apply(r, s, o, writer, base, ds, id) {
-    const { ns, name, path, decl, t, keys } = pathInfo(r, o.var);
+    const info = pathInfo(r, o.var), { ns, name, path, decl, keys, types } = info;
+    let { t } = info;
     if (o.var.startsWith('state.chat.'))
         fail('path');
     if (!r.owners.has(ns))
@@ -348,17 +430,34 @@ export function apply(r, s, o, writer, base, ds, id) {
     if (o.op === 'lock' || o.op === 'unlock') {
         if (writer !== 'user')
             fail('denied');
-        if (keys.length)
+        // A lock path steps only through maps (State §10.4); each path is switched on its own.
+        if (types.some((x) => x.type && !['map', 'any'].includes(x.type)))
             fail('path');
-        const locks = new Set(s.locked);
+        const locks = new Set(s.locked), p = lockPath(path, keys);
         if (o.op === 'lock')
-            locks.add(path);
+            locks.add(p);
         else
-            locks.delete(path);
+            locks.delete(p);
         s.locked = [...locks].sort();
         return true;
     }
-    const bucket = group(s, ns), box = { value: structuredClone(own(bucket, name) ?? null) };
+    const story = !['user', 'card'].includes(writer), bucket = group(s, ns), whole = own(bucket, name) ?? null;
+    let deleteKey = o.op === 'delete' ? String(o.value) : undefined;
+    if (story) {
+        // State §5.2 step 1 then §5.5: resolve names against the state being written.
+        let cur = whole, at = decl;
+        const byName = (m, tt, k, i) => resolveName(tt, m, k, (data) => ds?.push(diag('state.name', id, undefined, { var: lockPath(path, keys.slice(0, i)), ...data })));
+        for (const [i, key] of keys.entries()) {
+            if (at.names && object(cur))
+                keys[i] = byName(cur, at, key, i);
+            cur = object(cur) ? own(cur, keys[i]) : undefined;
+            at = child(at, keys[i]);
+        }
+        t = at;
+        if (deleteKey !== undefined && t.names && object(cur))
+            deleteKey = byName(cur, t, canonical(t, deleteKey), keys.length);
+    }
+    const box = { value: structuredClone(whole) };
     let dest = box, k = 'value';
     for (const key of keys) {
         if (own(dest, k) == null)
@@ -368,12 +467,14 @@ export function apply(r, s, o, writer, base, ds, id) {
         dest = dest[k];
         k = key;
     }
-    if (!['user', 'card'].includes(writer) && s.locked?.includes(path)) {
-        ds?.push(diag('state.locked', id, undefined, {
-            var: path + keys.map((key) => '[' + JSON.stringify(key) + ']').join(''),
-            writer,
-        }));
-        return false;
+    let below = [];
+    if (story && s.locked?.length) {
+        const locks = s.locked.map(parseLock).filter((l) => l.path === path);
+        if (locks.some((l) => prefix(l.keys, keys))) {
+            ds?.push(diag('state.locked', id, undefined, { var: lockPath(path, keys), writer }));
+            return false;
+        }
+        below = locks.filter((l) => l.keys.length > keys.length && prefix(keys, l.keys)).map((l) => l.keys);
     }
     const old = own(dest, k) ?? null, v = o.value;
     let next;
@@ -421,7 +522,7 @@ export function apply(r, s, o, writer, base, ds, id) {
                 next = null;
             else if (object(old)) {
                 next = old;
-                delete next[canonical(t, String(v))];
+                delete next[story && t.names ? deleteKey : canonical(t, String(v))];
             }
             else if (Array.isArray(old) && t.key)
                 next = old.filter((x) => !equals(x[t.key], v));
@@ -459,6 +560,19 @@ export function apply(r, s, o, writer, base, ds, id) {
             fail('path');
     }
     put(dest, k, next);
-    put(bucket, name, conform(decl, box.value, own(group(base, ns), name)));
+    const conformed = conform(decl, box.value, own(group(base, ns), name));
+    // State §5.2 step 5: an operation above a lock applies only when the locked value stays.
+    for (const lock of below) {
+        const a = lookup(whole, lock), b = lookup(conformed, lock);
+        if (a.has !== b.has || (a.has && !same(a.value, b.value))) {
+            ds?.push(diag('state.locked', id, undefined, {
+                var: lockPath(path, keys),
+                writer,
+                lock: lockPath(path, lock),
+            }));
+            return false;
+        }
+    }
+    put(bucket, name, conformed);
     return true;
 }

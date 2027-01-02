@@ -127,11 +127,15 @@ async function redact(run, t, options, choices, events = []) {
         for (const [k, v] of Object.entries(map))
             map[k] = await value(v, options ? own(choices, k) : undefined);
     }
+    const bracket = /\[("(?:[^"\\]|\\.)*")\]/g;
     async function state(s) {
         await values(s.chat);
         await values(s.picks);
         for (const group of Object.values(s.namespaces ?? {}))
             await values(group);
+        // Trace §3.7: a lock path's bracket segments are written `[?]`, and its keys are not kept.
+        if (!run.includes_text && s.locked)
+            s.locked = s.locked.map((p) => p.replace(bracket, '[?]'));
     }
     async function field(o, k) {
         if (k in o)
@@ -141,12 +145,29 @@ async function redact(run, t, options, choices, events = []) {
         if (run.includes_text || !o?.var)
             return;
         const keys = [];
-        o.var = o.var.replace(/\[("(?:[^"\\]|\\.)*")\]/g, (_, k) => {
-            keys.push(JSON.parse(k));
+        const strip = (p, keep) => p.replace(bracket, (_, k) => {
+            if (keep)
+                keys.push(JSON.parse(k));
             return '[?]';
         });
+        // `state.locked` may carry `lock`, a lock path under `var`. Its keys extend those of
+        // `var`, so `keys` lists the longer path's keys once, in path order.
+        const lock = typeof o.lock === 'string';
+        o.var = strip(o.var, !lock);
+        if (lock)
+            o.lock = strip(o.lock, true);
         if (keys.length)
             o.keys = await Promise.all(keys.map(hidden));
+    }
+    // `state.name` (State §5.5) reports keys that a story writer took from a text.
+    async function names(d) {
+        if (run.includes_text || d.code !== 'state.name' || !d.data)
+            return;
+        for (const k of ['key', 'to'])
+            if (typeof d.data[k] === 'string')
+                d.data[k] = await hidden(d.data[k]);
+        if (Array.isArray(d.data.candidates))
+            d.data.candidates = await Promise.all(d.data.candidates.map(hidden));
     }
     async function operations(ops = []) {
         for (const op of ops) {
@@ -183,6 +204,11 @@ async function redact(run, t, options, choices, events = []) {
             await persisted(e.after);
             await captures(e.captures);
         }
+        if (e.kind === 'edit' && e.captures) {
+            await captures(e.captures);
+            await persisted(e.commit?.before);
+            await persisted(e.commit?.after);
+        }
         if (e.kind === 'send' || e.kind === 'greeting') {
             if (e.captures)
                 await captures(e.captures);
@@ -212,8 +238,10 @@ async function redact(run, t, options, choices, events = []) {
     }
     const a = t.assembly, stage = t.commit;
     for (const item of [run, t, a, stage, ...events])
-        for (const d of item?.diagnostics ?? [])
+        for (const d of item?.diagnostics ?? []) {
+            await names(d);
             await redactPath(d.data);
+        }
     await field(t.gen, 'speaker');
     await values(t.selections, true);
     await values(a.options, true);

@@ -11,6 +11,21 @@ const scopeLabels = {
     chat: 'This chat', global: 'Global', turn: 'This turn', picks: 'Stable picks', opt: 'Preset options', state: 'Shared state',
 };
 
+// MORS State §10.2: a host should let the user choose and default to `message`, so that a
+// correction does not disappear when the user swipes. Kept for this page only.
+let manualScope = 'message';
+function scopeChoice() {
+    const label = node('label', 'Changes apply to ', 'mors-manual-scope');
+    const select = node('select', null, 'text_pole');
+    select.add(new Option('This message, every swipe', 'message'));
+    select.add(new Option('This swipe only', 'swipe'));
+    select.value = manualScope;
+    select.setAttribute('aria-label', 'Changes apply to');
+    select.onchange = () => { manualScope = select.value; };
+    label.append(select);
+    return label;
+}
+
 // Keep disclosure preferences for this page only. The three views stay independent.
 const expanded = new Map();
 export function stateGroup(surface, scope, count) {
@@ -97,10 +112,10 @@ function variableField(view, scope, name, type, group, stateButton, declaration)
             try { next = JSON.parse(next); }
             catch { throw Error('Enter a valid JSON value with finite numbers.'); }
         }
-        await saveVariable(view, scope, name, next);
+        await saveVariable(view, scope, name, next, false, manualScope);
         return 'Saved · ' + path;
     }), stateButton('Restore default', async () => {
-        await saveVariable(view, scope, name, null, true);
+        await saveVariable(view, scope, name, null, true, manualScope);
         return 'Default restored · ' + path;
     }));
     field.append(controls);
@@ -110,7 +125,7 @@ function variableField(view, scope, name, type, group, stateButton, declaration)
 export function renderVariables(fields, view, surface, stateButton) {
     const declarations = new Map(view.variables.map(v => [v.scope + '.' + v.name, v]));
     const hints = {
-        chat: 'Edits follow the last message and its selected swipe.',
+        chat: 'Edits attach to the last message, for every swipe or for the selected one.',
         global: 'Changes apply to all chats using this preset.',
         turn: 'Starting values only. These reset at the start of each turn.',
         picks: 'Selections saved by the preset. Read-only.',
@@ -120,6 +135,7 @@ export function renderVariables(fields, view, surface, stateButton) {
         if (!entries.length) continue;
         const group = stateGroup(surface, scope, entries.length);
         group.append(node('small', hints[scope], 'mors-scope-hint'));
+        if (scope === 'chat' && view.tail) group.append(scopeChoice());
         for (const [name, type] of entries) {
             group.append(variableField(view, scope, name, type, surface + '_' + scope, stateButton, declarations.get(scope + '.' + name)));
         }

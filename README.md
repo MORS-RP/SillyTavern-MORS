@@ -173,7 +173,7 @@ With a MORS preset, State 0.1 supports capture rules on user messages as well as
 
 | Scope | Where the change applies |
 | --- | --- |
-| `chat.*` | The current chat and imported preset. The edit attaches to the last message's active swipe, including when you open Trace on an earlier message. The editor displays the target message number. |
+| `chat.*` | The current chat and imported preset. The edit attaches to the last message, including when you open Trace on an earlier message. **Changes apply to** chooses **This message, every swipe** (the default) or **This swipe only**. A change for every swipe carries over to new swipes of that message, and a change for one swipe wins on that swipe. The editor displays the target message number. |
 | `global.*` | All chats using this copy of the preset in your profile. The preset can read these values. Only you can change them. |
 | `turn.*` | Temporary values created during prompt assembly. These and stable `pick` results are read-only in the viewer. |
 
@@ -181,7 +181,7 @@ Text fields accept multiline text. For lists and maps use JSON, such as `["tea",
 
 You can also use **Extensions → MORS → State · Preset memory**, including in a new chat. State S2 replays the selected swipes in order and applies manual edits after the message's captures. Deleting a message removes its edits. Branches inherit changes up to the fork. In an empty chat, manual edits set the starting state.
 
-Editing reply text normally preserves its earlier captures. To replace them, put the desired tags in the reply, then select that reply in the panel's State section and click **Reprocess reply**. Reprocessing without tags removes the previous captures for that reply. A failed capture keeps the previous result.
+Editing reply text normally preserves its earlier captures. A capture whose tags stay in the text (`strip: false`) is the exception. An edit reads it again and replaces only its result, so changing such a tag changes the state. To replace the other captures, put the desired tags in the reply, then select that reply in the panel's State section and click **Reprocess reply**. Reprocessing without tags removes the previous captures for that reply. A failed capture keeps the previous result.
 
 </details>
 
@@ -256,7 +256,7 @@ The extension stores reports in `extra.mors_st.traces` and the matching swipe. L
 
 ## Development
 
-Version 0.12.3 bundles [mors-js](https://github.com/MORS-RP/mors-js) 0.2.3 and Logic 0.3.0. It supports [MORS Round 6](https://github.com/MORS-RP/mors/tree/15815de9214b420bed27e72afbb7fdf13e8b1c77) with Preset 0.1 revision 17, Lore 0.1 revision 10 and 0.2, State 0.1 (S2) and Trace 0.3. See the [MORS documentation](https://docs.mors-rp.org) or [check a file](https://docs.mors-rp.org/check/).
+Version 0.13.0 bundles [mors-js](https://github.com/MORS-RP/mors-js) 0.3.0 and Logic 0.3.0. It supports [MORS main of 2027-01-02](https://github.com/MORS-RP/mors/tree/91201a0b1ace506826d6b68a25ca4b99ead6d403) with Preset 0.1 revision 19, Lore 0.1 revision 10 and 0.2, State 0.1 (S2) and Trace 0.3. See the [MORS documentation](https://docs.mors-rp.org) or [check a file](https://docs.mors-rp.org/check/).
 
 <details>
 <summary>Run the tests, rebuild the engine or package the extension</summary>
