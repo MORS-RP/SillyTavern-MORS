@@ -5,7 +5,7 @@ import { active, replay, derive } from './replay.js';
 import { bind, host, roots as stateRoots } from './binding.js';
 import { counts } from './history.js';
 import { apply, target as opTarget } from './operations.js';
-import { capture, stageLore, finishParts } from './state.js';
+import { capture, stageLore, finishParts, reread, messageSource } from './state.js';
 import { Pipeline } from './transforms.js';
 import { displayFragment } from './display.js';
 import { activate, included, join, place, slots, } from './lore.js';
@@ -126,7 +126,7 @@ function start(input, diagnostics) {
         chatTypes: p.types.chat,
         turnTypes: p.types.turn,
         ignoreChat: s0,
-        ...host(rules, p.declarations, baseline, diagnostics, block),
+        ...host(rules, p.declarations, baseline, diagnostics, block, undefined, snapshot),
     };
     const scope = new Scope(config);
     const options = resolve(p, scope, input.selections ?? {}, diagnostics);
@@ -695,6 +695,17 @@ export async function processMessage(input, message, edit = false, depth) {
         if (accepted)
             setState(c.scope, c.p, accepted.state);
         const stored = await pipeline.run(accepted?.text ?? message.content, message.role, 'stored', target, depth, edit);
+        // State §10.1, Preset §9.7: an edit re-reads the captures whose tags stay in the text.
+        const m = edit ? path[index] : undefined, source = m && messageSource(m);
+        let reread_;
+        if (m && source && !c.s0) {
+            const base = derive(c.rules, input.start, path.slice(0, index), [], input.state).state;
+            reread_ = await reread(c.rules, replay(c.rules, base, m, [], 'template'), source === 'greeting' ? undefined : base, source, stored, m.commit, c.ms, diagnostics, {
+                opt: c.options,
+                history: counts(path.slice(0, index)),
+                global: input.global ?? {},
+            });
+        }
         const event = {
             kind: edit ? 'edit' : 'send',
             message_id: target.message,
@@ -704,11 +715,23 @@ export async function processMessage(input, message, edit = false, depth) {
             stored,
             diagnostics: [...diagnostics],
             ...(accepted && { captures: accepted.records, commit: accepted.parts }),
-            reads: [...(accepted?.reads ?? []), ...pipeline.reads],
+            ...(reread_ && {
+                captures: reread_.records,
+                commit: { before: m.commit ?? null, after: reread_.commit },
+            }),
+            reads: [...(accepted?.reads ?? []), ...(reread_?.reads ?? []), ...pipeline.reads],
             ...pipeline.summary(['stored']),
         };
         const display = displayFragment(await pipeline.run(stored, message.role, 'display', { reply: true }, depth));
-        return { stored, display, diagnostics, event, commit: accepted?.parts, stateAfter: accepted?.state };
+        // For an edit, `commit` is the message's commit after re-reading, when it changed.
+        return {
+            stored,
+            display,
+            diagnostics,
+            event,
+            commit: accepted?.parts ?? (reread_?.changed ? reread_.commit : undefined),
+            stateAfter: accepted?.state,
+        };
     }
     finally {
         c.scope.free();

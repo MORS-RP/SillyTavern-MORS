@@ -1,7 +1,7 @@
 import { compile, Scope } from '../logic/index.js';
 import { diag, object, own, } from './common.js';
 import { bind, host, check, accessErrors, roots } from './binding.js';
-import { capture, manualBatch, manualEvent, stageLore, finishParts } from './state.js';
+import { capture, manualBatch, manualEvent, stageLore, finishParts, reread, messageSource, } from './state.js';
 import { apply, group, pathInfo, same, target, variable } from './operations.js';
 import { current, active, derive, replay } from './replay.js';
 import { stateSchema } from './validators.js';
@@ -90,7 +90,7 @@ function fold(r, start, history, ids, event) {
             for (const m of removed)
                 if (m.manual?.length) {
                     event.moved.push({ from: m.id, to: previous?.id ?? null });
-                    (attachment.manual ??= []).push(...m.manual);
+                    (attachment.manual ??= []).push(...m.manual.map(({ scope, ...b }) => (attachment === start ? b : { ...b, scope })));
                 }
         }
         else
@@ -122,14 +122,21 @@ async function snapshot(r, chat, head) {
     if (doc.level === 'S2') {
         const messages = [];
         for (const m of history) {
-            const entries = [];
+            const entries = [], byMessage = (b) => b.scope === 'message';
+            // State §12.1: a message's manual commits of scope `message` are on the message.
+            const mine = m.swipes ? (m.manual ?? []) : (m.manual ?? []).filter(byMessage);
             for (const s of swipes(m))
-                entries.push({ commit: s.commit ?? {}, manual: s.manual ?? [], sha256: await sha(s.content) });
+                entries.push({
+                    commit: s.commit ?? {},
+                    manual: (s.manual ?? []).filter((b) => !byMessage(b)),
+                    sha256: await sha(s.content),
+                });
             messages.push({
                 id: m.id,
                 role: m.role === 'narrator' ? 'system' : m.role,
                 greeting: m.kind === 'greeting',
                 active: m.active ?? 0,
+                ...(mine.length && { manual: mine }),
                 swipes: entries,
             });
         }
@@ -190,17 +197,26 @@ async function restore(chat, doc, ds) {
             delete head.namespaces;
         chat.start = { base: head };
     }
-    for (const [i, m] of history.entries())
+    for (const [i, m] of history.entries()) {
+        const mine = use ? (log.messages[i].manual ?? []) : [];
+        if (m.swipes) {
+            if (mine.length)
+                m.manual = mine;
+            else
+                delete m.manual;
+        }
         for (const [j, s] of swipes(m).entries()) {
             const record = use ? log.messages[i].swipes[j] : {};
             if (record == null)
                 continue;
             s.commit = record.commit ?? {};
-            if (record.manual)
-                s.manual = record.manual;
+            const manual = [...(m.swipes ? [] : mine), ...(record.manual ?? [])];
+            if (manual.length)
+                s.manual = manual;
             else
                 delete s.manual;
         }
+    }
     chat.extensions = doc.extensions;
     chat.versions = Object.fromEntries(owners.map((o) => [o.key, o.state_version ?? '']));
     return use ? 'log' : 'head';
@@ -217,11 +233,19 @@ function versions(chat, r, ds) {
 function appendSwipe(m) {
     if (!m.swipes) {
         const first = {};
-        for (const k of ['content', 'raw', 'reasoning', 'card_greeting', 'commit', 'manual', 'activated'])
+        for (const k of ['content', 'raw', 'reasoning', 'card_greeting', 'commit', 'activated'])
             if (k in m) {
                 first[k] = m[k];
                 delete m[k];
             }
+        // State §10.2: scope `swipe` stays with the first version, scope `message` with the message.
+        const manual = m.manual ?? [];
+        delete m.manual;
+        const mine = manual.filter((b) => b.scope === 'message'), theirs = manual.filter((b) => b.scope !== 'message');
+        if (theirs.length)
+            first.manual = theirs;
+        if (mine.length)
+            m.manual = mine;
         m.swipes = [first];
     }
     m.active = m.swipes.length;
@@ -363,6 +387,7 @@ export async function stateStep(input, action) {
             }
             swipe = current(m);
             if (step.kind === 'edit') {
+                const i = index(step.target), message = path[i];
                 event = {
                     kind: 'edit',
                     ...address(m),
@@ -376,6 +401,21 @@ export async function stateStep(input, action) {
                 };
                 swipe.content = step.text;
                 delete swipe.raw;
+                // State §10.1: re-read the captures whose tags stay in the text.
+                const source = messageSource(message);
+                if (source) {
+                    const base = baseline(i);
+                    const result = await reread(rules, replay(rules, base, message, [], 'template'), source === 'greeting' ? undefined : base, source, step.text, message.commit, ms, ds, context(i));
+                    if (result) {
+                        Object.assign(event, {
+                            captures: result.records,
+                            commit: { before: message.commit ?? null, after: result.commit },
+                            reads: result.reads,
+                        });
+                        if (result.changed)
+                            swipe.commit = result.commit;
+                    }
+                }
             }
             break;
         }
@@ -393,10 +433,13 @@ export async function stateStep(input, action) {
         }
         case 'manual': {
             const before = baseline(), after = manualBatch(rules, before, step.ops, ds), last = path.at(-1);
-            event = manualEvent(before, after ?? before, step.ops, ds, last?.id ?? null, last?.swipes ? (last.active ?? 0) : undefined);
+            // State §10.2: attached to the last message with a scope; to the chat's start without one.
+            const scope = last ? step.scope : undefined;
+            event = manualEvent(before, after ?? before, step.ops, ds, last?.id ?? null, last?.swipes ? (last.active ?? 0) : undefined, scope);
             if (after) {
-                const at = history.length ? current(history.at(-1)) : start;
-                (at.manual ??= []).push({ ops: step.ops });
+                const m = history.at(-1);
+                const at = !m ? start : scope === 'message' ? m : current(m);
+                (at.manual ??= []).push({ ops: step.ops, ...(scope && { scope }) });
             }
             break;
         }

@@ -3,21 +3,38 @@ import { apply, same, conform, group, target, variable } from './operations.js';
 export function current(m) {
     return m.swipes ? m.swipes[m.active ?? 0] : m;
 }
+// State §10.2: a message's manual commits replay after its commit, those of scope
+// `message` first, then the active swipe's, each in the order made. `manualPaths`
+// keeps a pointer to each one in the host's record.
+function ordered(m, path, swipePath) {
+    const rows = m.swipes
+        ? [
+            ...(m.manual ?? []).map((b, i) => [b, path + '/manual/' + i]),
+            ...(current(m).manual ?? []).map((b, i) => [
+                b,
+                swipePath + '/manual/' + i,
+            ]),
+        ]
+        : (m.manual ?? []).map((b, i) => [b, path + '/manual/' + i]);
+    rows.sort(([a], [b]) => +(b.scope === 'message') - +(a.scope === 'message'));
+    return { manual: rows.map(([b]) => b), manualPaths: rows.map(([, p]) => p) };
+}
 export function active(history) {
     return history.map((m, i) => {
         const path = '/history/' + i, swipe = current(m);
         if (!swipe)
             throw Error('Missing active swipe at ' + path);
+        const swipePath = m.swipes ? path + '/swipes/' + (m.active ?? 0) : path;
         return !m.swipes
-            ? { ...m, path }
+            ? { ...m, path, ...ordered(m, path, path) }
             : {
                 ...m,
                 commit: undefined,
-                manual: undefined,
                 raw: undefined,
                 activated: undefined,
                 ...swipe,
-                path: path + '/swipes/' + (m.active ?? 0),
+                ...ordered(m, path, swipePath),
+                path: swipePath,
             };
     });
 }
@@ -68,8 +85,15 @@ export function initial(r, snapshot, normalise = false, ds = []) {
                         writable: true,
                         configurable: true,
                     });
-                if (locks.delete(path) && op)
-                    locks.add(op.var);
+                // A rename moves the locks on key paths under the variable too; a drop removes them.
+                for (const lock of [...locks]) {
+                    const a = target(lock);
+                    if (a.path !== path)
+                        continue;
+                    locks.delete(lock);
+                    if (op)
+                        locks.add(target(op.var).path + a.suffix);
+                }
             }
         const out = map();
         for (const [name, v] of d.vars) {
@@ -111,16 +135,16 @@ export function replay(r, initial, m, ds, mode = 'full', base = initial) {
         return initial;
     let s = initial;
     const autoBase = m.kind === 'greeting' ? undefined : base;
-    function batch(ops, path, who, offset = 0, picks) {
+    function batch(ops, path, who, offset = 0, picks, noBase = false, absolute = false) {
         const next = structuredClone(s);
         for (const [i, raw] of ops.entries()) {
             try {
                 const op = migrate(r, raw, ds);
                 if (op)
-                    apply(r, next, op, who, ['user', 'card'].includes(who) ? undefined : autoBase);
+                    apply(r, next, op, who, noBase || ['user', 'card'].includes(who) ? undefined : autoBase);
             }
             catch {
-                ds.push(diag('state.replay', m.id, m.path + path + '/' + (i + offset)));
+                ds.push(diag('state.replay', m.id, (absolute ? '' : m.path) + path + '/' + (i + offset)));
                 return;
             }
         }
@@ -140,11 +164,15 @@ export function replay(r, initial, m, ds, mode = 'full', base = initial) {
         if (mode === 'full' || mode === 'automatic') {
             c.captures?.forEach((part, i) => batch(part.ops, '/commit/captures/' + i + '/ops', writer(r, part.binding)));
             c.fallbacks?.forEach((o, i) => batch([o], '/commit/fallbacks', 'fallback', i));
-            c.agents?.forEach((part, i) => batch(part.ops, '/commit/agents/' + i + '/ops', 'agent:' + part.agent));
+            // State §5.3, §8.1: an agent part applies operation by operation; a `seed` part
+            // conforms with no base (§5.4).
+            c.agents?.forEach((part, i) => part.ops.forEach((o, j) => batch([o], '/commit/agents/' + i + '/ops', 'agent:' + part.agent, j, undefined, !!part.seed)));
         }
     }
     if (mode !== 'template' && mode !== 'automatic')
-        m.manual?.forEach((b, i) => batch(b.ops, '/manual/' + i + '/ops', 'user', 0, b.picks));
+        m.manual?.forEach((b, i) => m.manualPaths
+            ? batch(b.ops, m.manualPaths[i] + '/ops', 'user', 0, b.picks, false, true)
+            : batch(b.ops, '/manual/' + i + '/ops', 'user', 0, b.picks));
     return s;
 }
 export function derive(r, start = {}, path = [], ds = [], snapshot, openingOnly = false) {

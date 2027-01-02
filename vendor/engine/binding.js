@@ -1,11 +1,11 @@
 import { compile } from '../logic/index.js';
 import { diag, cmp, defaultRanks, map, own, object, pointer, } from './common.js';
-import { fits, allowed, apply, conform, permits, same, target } from './operations.js';
+import { fits, allowed, apply, conform, lockQuery, permits, same, target, } from './operations.js';
 import { portablePattern } from './patterns.js';
 const constraints = {
     text: ['max_length', 'enum', 'ordered', 'ignore_case', 'aliases', 'labels'],
     number: ['min', 'max', 'integer', 'max_step', 'labels'],
-    map: ['keys', 'aliases', 'fields', 'values'],
+    map: ['keys', 'aliases', 'names', 'fields', 'values'],
     list: ['items', 'max', 'when_full', 'unique', 'key'],
 };
 const all = new Set(Object.values(constraints).flat());
@@ -57,6 +57,9 @@ function checkType(t, path, bad, lint) {
         if (t.type === 'number' ? 'value' in l : !t.enum?.includes(l.value) || 'min' in l || 'max' in l)
             range('labels/' + i);
     });
+    // State §3.2: `names.nicknames` is a member name (§5.5).
+    if (t.type === 'map' && t.names?.nicknames != null && !/^[_a-zA-Z0-9]{1,64}$/.test(t.names.nicknames))
+        range('names/nicknames');
     for (const [k, v] of Object.entries(t.fields ?? {})) {
         if (!/^[_a-zA-Z0-9]{1,64}$/.test(k))
             range('fields/' + pointer(k));
@@ -188,6 +191,10 @@ function keyPath(doc, path, r) {
         t = part === '[]' ? (t?.items ?? t?.values) : own(t?.fields ?? {}, part.slice(1));
     return t;
 }
+// State §3.7 gives both functions a variable number of keys after the path. Logic 0.3.0
+// grants host functions by exact arity only, so the common forms are registered: one key for
+// `state_locked` and none for `state_unlocked_keys` (NOTES.md).
+const lockFunctions = new Set(['state_locked', 'state_unlocked_keys']);
 export function accessErrors(p, doc, r, entries) {
     return p.access
         .filter((a) => {
@@ -212,7 +219,9 @@ export function accessErrors(p, doc, r, entries) {
             const t = keyPath(doc, a.literal, r);
             return (!t ||
                 (a.call === 'state_rank' && !t.ordered && !t.unknown) ||
-                (a.call === 'state_instructions' && /[.[]/.test(target(a.literal).suffix)));
+                (lockFunctions.has(a.call) || a.call === 'state_instructions'
+                    ? /[.[]/.test(target(a.literal).suffix)
+                    : false));
         }
         return false;
     })
@@ -241,6 +250,8 @@ export function check(kind, types = {}, wrapper = false, lore = false, activatio
             state_label: 2,
             state_rank: 2,
             state_instructions: 1,
+            state_locked: 2,
+            state_unlocked_keys: 1,
             ...(activation && { activations: 1 }),
         },
         policy: {
@@ -273,11 +284,18 @@ export function roots(doc, state) {
             namespaces[ns] = view(ns, data);
     return { chat: view('chat', state.chat), state: namespaces };
 }
-export function host(r, doc, base, ds, block = {}, counts) {
+export function host(r, doc, base, ds, block = {}, counts, view = base) {
     return {
-        call(name, [path, v]) {
+        call(name, args) {
+            const [path, v] = args;
             if (name === 'activations')
                 return counts?.get(String(path)) ?? 0;
+            // The lock functions read the state the expression reads (State §3.7).
+            if (lockFunctions.has(name)) {
+                if (keyPath(doc, String(path), r)?.unknown)
+                    return null;
+                return lockQuery(r, view, name, String(path), args.slice(1));
+            }
             const t = keyPath(doc, String(path), r);
             if (!t || t.unknown)
                 return null;
@@ -453,6 +471,13 @@ export function bind(input, ds, loaded, changed) {
                     c.invalid = true;
                     findings.push(diag(d.binding ? 'lore.invalid' : 'preset.invalid', d.binding ?? c.id, c.path + '/pattern', {
                         check: e instanceof SyntaxError ? 'regex_pattern' : 'capture_not_portable',
+                    }));
+                }
+                // State §3.5, §6.1: `on_edit` belongs to a capture whose `strip` is false.
+                if ('on_edit' in c && c.strip !== false) {
+                    c.invalid = true;
+                    findings.push(diag(d.binding ? 'lore.invalid' : 'preset.invalid', d.binding ?? c.id, c.path + '/on_edit', {
+                        check: 'on_edit',
                     }));
                 }
                 if (c.when != null) {

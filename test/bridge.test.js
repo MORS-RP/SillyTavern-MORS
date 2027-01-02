@@ -516,8 +516,9 @@ test('State keeps manual changes on the active swipe, after captures, continue a
     selectJournal();
     const m = await reply('Погрузка. [ПОРТ: Пафос] [ГРУЗ: мёд]');
     const picks = (await readState()).picks;
-    await saveVariable(await readState(), 'chat', 'port', 'Родос');
+    await saveVariable(await readState(), 'chat', 'port', 'Родос', false, 'swipe');
     assert.deepEqual(m.swipe_info[0].extra, m.extra);
+    assert.equal(m.extra[KEY].manual[journal][0].scope, 'swipe');
     await reply(' Рядом бочки. [ГРУЗ: соль]', 'continue');
     assert.equal((await readState()).chat.port, 'Родос');
     assert.deepEqual((await readState()).chat.cargo, ['мёд', 'соль']);
@@ -804,7 +805,7 @@ test('Lore 0.2 conditions, effects, namespace snapshots and captures follow the 
     const later = await recordedReply('Stay.');
     assert.deepEqual(later.activated, []);
     const trace = await unpackTrace(later.traces[0].trace);
-    assert.equal(trace.producer.version, '0.2.3');
+    assert.equal(trace.producer.version, '0.3.0');
     assert(trace.producer.records.includes('lore'));
     assert.equal(trace.extensions, undefined);
     assert.equal(trace.turns[0].entries[0].stopped_at, 'eligibility');
@@ -851,4 +852,63 @@ test('display cards stay out of history and track reasoning on each swipe, edit,
         assert.equal(m.swipe_info[0].extra[KEY].reasoningDisplay, undefined);
         assert.match(m.swipe_info[1].extra[KEY].reasoningDisplay, /<p>Other<\/p>/);
     } finally { plan.preset.free(); }
+});
+
+test('a manual change defaults to scope message and holds on a fresh and an earlier swipe', async () => {
+    selectJournal();
+    const m = await reply('Погрузка. [ПОРТ: Пафос] [ГРУЗ: мёд]');
+    const visits = (await readState()).chat.visits;
+    await saveVariable(await readState(), 'chat', 'port', 'Родос');
+    assert.equal(m.extra[KEY].manual[journal][0].scope, 'message');
+    const settings = selection();
+    const plan = await prepare(ctx, settings, 'swipe');
+    const text = 'Иначе. [ГРУЗ: соль]';
+    m.swipes.push(text);
+    m.swipe_info.push({});
+    m.swipe_id = 1;
+    m.mes = text;
+    m.extra = {};
+    try {
+        await acceptReply({ type: 'swipe', settings, plan, prefix: '', reasoningPrefix: '' }, 1);
+    } finally { plan.preset.free(); }
+    assert.deepEqual(m.swipe_info[1].extra[KEY].manual[journal].map(b => b.scope), ['message']);
+    let view = await readState();
+    assert.equal(view.chat.port, 'Родос');
+    assert.deepEqual(view.chat.cargo, ['соль']);
+    await saveVariable(view, 'chat', 'visits', 5, false, 'swipe');
+    assert.equal((await readState()).chat.visits, 5);
+    await saveVariable(await readState(), 'chat', 'cargo', ['вода']);
+    assert.deepEqual(m.swipe_info[0].extra[KEY].manual[journal].map(b => b.scope), ['message', 'message']);
+    m.swipe_id = 0;
+    m.mes = m.swipes[0];
+    m.extra = structuredClone(m.swipe_info[0].extra);
+    view = await readState();
+    assert.equal(view.chat.port, 'Родос');
+    assert.equal(view.chat.visits, visits);
+    assert.deepEqual(view.chat.cargo, ['вода']);
+});
+
+test('an edit reads captures whose tags stay in the text again and keeps the other captures', async () => {
+    const id = 'mors-' + 'f'.repeat(32);
+    const json = JSON.parse(journalSource);
+    json.captures[0] = { ...json.captures[0], strip: false };
+    source.set(id, JSON.stringify(json));
+    ctx.extensionSettings[KEY].files.push({ kind: 'preset', id });
+    ctx.saveMetadataDebounced = () => {};
+    configure({ preset: id, books: [] });
+    const m = await reply('Причал. [ПОРТ: Пафос] [ГРУЗ: мёд]');
+    assert.equal(m.mes, 'Причал. [ПОРТ: Пафос]');
+    const before = structuredClone(m.extra[KEY].commit);
+    m.mes = 'Причал. [ПОРТ: Рим]';
+    await processStored(1, true);
+    const commit = m.extra[KEY].commit;
+    assert.deepEqual(commit.captures.map(c => [c.capture, c.ops[0].value]), [['arrival', 'Рим'], ['loading', 'мёд']]);
+    assert.deepEqual(m.swipe_info[0].extra[KEY].commit, commit);
+    const view = await readState();
+    assert.equal(view.chat.port, 'Рим');
+    assert.deepEqual(view.chat.cargo, ['мёд']);
+    m.mes = 'Тихий причал. [ПОРТ: Рим]';
+    await processStored(1, true);
+    assert.deepEqual(m.extra[KEY].commit, commit);
+    assert.notDeepEqual(before, commit);
 });

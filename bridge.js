@@ -1,7 +1,7 @@
 import { assemble, activate, commit, displayMessage, processMessage, reprocess } from './vendor/engine/index.js';
 import { withWorlds } from './worlds.js';
 import { KEY, context, openBooks, openPreset, selection } from './library.js';
-import { historyOf, stateInput, syncActive } from './state.js';
+import { carryMessageBatches, historyOf, stateInput, syncActive } from './state.js';
 import { keepTraces, recordAction, recordReply, traceOptions, traceSettings } from './trace.js';
 
 export { historyOf } from './state.js';
@@ -307,6 +307,7 @@ export async function acceptAlternatives(job, message, index, start) {
         const data = replyRecord(job, done);
         await recordReply(data, job.plan, done);
         if (context().chat[index] !== message || message.swipe_info[swipe] !== info || message.swipes[swipe] !== text) continue;
+        carryMessageBatches(data, message, swipe);
         const extra = info.extra ??= {};
         extra[KEY] = data;
         if (done.reasoning?.stored != null) extra.reasoning = done.reasoning.stored;
@@ -347,6 +348,7 @@ export async function acceptReply(job, index) {
         plan.diagnostics.push(...done.diagnostics);
     } else await recordReply(data, plan);
     if (job.type === 'continue') keepOtherState(data, message.extra?.[KEY]);
+    else carryMessageBatches(data, message, swipe);
     (message.extra ??= {})[KEY] = data;
     syncActive(message);
     // Non-streaming inserts the DOM node after this event. Streaming already rendered it.
@@ -386,7 +388,8 @@ export async function refreshReasoning(index) {
     await ctx.saveChat();
 }
 
-/** Run MORS stored transforms on user sends and edits. Edits keep the existing commit.
+/** Run MORS stored transforms on user sends and edits. An edit keeps the existing commit,
+ * except that captures whose tags stay in the text are read again (MORS State §10.1).
  * @param {number} index
  * @param {boolean} edit
  */
@@ -410,15 +413,16 @@ export async function processStored(index, edit) {
         }
         const show = done.display !== done.stored && preset.transforms.some(t => t.effects.includes('display'));
         const trace = traceSettings(ctx).enabled;
-        // A send may update State even when no transform ran and Trace is off.
-        const captured = !edit && Object.keys(done.commit ?? {}).length > 0;
+        // A send may update State even when no transform ran and Trace is off. An edit
+        // returns a commit only when a re-read capture changed its result.
+        const captured = edit ? Boolean(done.commit) : Object.keys(done.commit ?? {}).length > 0;
         if (show || trace || captured) {
             const extra = m.extra ??= {};
             const data = extra[KEY] ??= { preset: settings.preset };
             if (captured) {
                 if (data.preset === settings.preset) data.commit = done.commit;
                 else (data.commits ??= {})[settings.preset] = done.commit;
-                if (done.stored !== record.content && data.preset === settings.preset) data.raw = record.content;
+                if (!edit && done.stored !== record.content && data.preset === settings.preset) data.raw = record.content;
                 if (!trace) data.traceDisabled = true;
             }
             if (show && data.preset === settings.preset) data.display = done.display;
